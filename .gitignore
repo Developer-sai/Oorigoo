@@ -1,0 +1,29 @@
+# Node / Dependencies
+node_modules/
+dist/
+build/
+.vite/
+.output/
+
+# Python / Virtual Environment
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local Database & Storage
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment & Logs
+.env
+*.log
+.DS_Store
+Thumbs.db

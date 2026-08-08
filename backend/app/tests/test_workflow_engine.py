@@ -1,0 +1,52 @@
+import pytest
+
+from app.core.schemas import GovernanceDecision
+from app.scenarios.quality_analyst import DEMO_DOCUMENT, DEMO_FILENAME
+from app.services import bi_engine, governance, workflow_engine, workforce_generator
+
+
+@pytest.mark.asyncio
+async def test_full_workflow_lifecycle_approve():
+    role = bi_engine.analyze_document(DEMO_FILENAME, DEMO_DOCUMENT)
+    team = workforce_generator.generate_workforce(role)
+
+    run = await workflow_engine.start_run(team, seed_context=role.raw_text_excerpt)
+    assert run.status.value == "paused_for_approval"
+    assert workflow_engine.is_resumable(run.id)
+
+    pending = [r for r in governance.list_pending() if r.run_id == run.id]
+    assert pending, "expected a governance request for the paused run"
+
+    final_run = await workflow_engine.resume_after_decision(run.id, GovernanceDecision.APPROVE, None)
+    assert final_run.status.value == "complete"
+    assert final_run.final_report
+    assert all(s.status.value == "complete" for s in final_run.steps)
+
+
+@pytest.mark.asyncio
+async def test_reject_halts_the_workflow():
+    role = bi_engine.analyze_document("reject.md", "# Reject Role\n## Responsibilities\n- Do a thing\n")
+    team = workforce_generator.generate_workforce(role)
+
+    run = await workflow_engine.start_run(team)
+    final_run = await workflow_engine.resume_after_decision(run.id, GovernanceDecision.REJECT, None)
+
+    assert final_run.status.value == "error"
+    assert "rejected" in final_run.final_report.lower()
+
+
+@pytest.mark.asyncio
+async def test_modify_replaces_final_report_and_feeds_learning():
+    role = bi_engine.analyze_document("modify.md", "# Modify Role\n## Responsibilities\n- Do a thing\n")
+    team = workforce_generator.generate_workforce(role)
+
+    run = await workflow_engine.start_run(team)
+    pending = [r for r in governance.list_pending() if r.run_id == run.id]
+    req = pending[0]
+
+    final_run = await workflow_engine.resume_after_decision(
+        run.id, GovernanceDecision.MODIFY, "This is the corrected report."
+    )
+    assert final_run.status.value == "complete"
+    assert final_run.final_report == "This is the corrected report."
+    assert req.producer_archetype  # needed by the caller to record a learning correction

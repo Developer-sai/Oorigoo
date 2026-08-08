@@ -1,0 +1,28 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - oorigoo-data:/app/data
+    environment:
+      - OORIGOO_LLM_PROVIDER=heuristic
+      - OORIGOO_CORS_ORIGINS=http://localhost:8080,http://localhost:8081
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  landing-page:
+    build: ./landing-page
+    ports:
+      - "8081:80"
+    restart: unless-stopped
+
+volumes:
+  oorigoo-data:

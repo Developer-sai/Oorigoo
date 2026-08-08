@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel
+
+from app.core.auth import get_current_user
+from app.core.schemas import IntegrationResult, WorkflowRun
+from app.services import integrations, workflow_engine, workforce_generator
+from app.services.ws_manager import manager
+
+router = APIRouter(prefix="/api/workflows", tags=["workflows"])
+
+
+class StartRunRequest(BaseModel):
+    team_id: str
+
+
+@router.post("/start", response_model=WorkflowRun, dependencies=[Depends(get_current_user)])
+async def start_workflow(body: StartRunRequest) -> WorkflowRun:
+    team = workforce_generator.get_team(body.team_id)
+    if not team:
+        raise HTTPException(status_code=404, detail="Workforce team not found")
+    seed_context = team.source_role.raw_text_excerpt
+    return await workflow_engine.start_run(team, seed_context=seed_context)
+
+
+@router.get("", response_model=list[WorkflowRun], dependencies=[Depends(get_current_user)])
+async def list_workflows() -> list[WorkflowRun]:
+    return workflow_engine.list_runs()
+
+
+@router.get("/{run_id}", response_model=WorkflowRun, dependencies=[Depends(get_current_user)])
+async def get_workflow(run_id: str) -> WorkflowRun:
+    run = workflow_engine.get_run(run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Workflow run not found")
+    return run
+
+
+@router.get("/{run_id}/executions", response_model=list[IntegrationResult], dependencies=[Depends(get_current_user)])
+async def get_executions(run_id: str) -> list[IntegrationResult]:
+    return integrations.results_for_run(run_id)
+
+
+@router.websocket("/ws/{run_id}")
+async def workflow_ws(websocket: WebSocket, run_id: str) -> None:
+    # Not gated behind HTTP bearer auth -- browsers can't set custom headers on
+    # the WebSocket handshake. The run_id itself is an unguessable 12-char id,
+    # and the stream only carries step-progress events already visible to any
+    # authenticated user who can fetch the run over the REST API above.
+    await manager.connect(run_id, websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        manager.disconnect(run_id, websocket)
