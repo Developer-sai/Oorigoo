@@ -1,20 +1,13 @@
 """Pydantic schemas shared across the Oorigoo backend."""
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-
-def _id() -> str:
-    return uuid.uuid4().hex[:12]
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+from app.core.utils import new_id as _id
+from app.core.utils import now_iso as _now
 
 
 # --------------------------------------------------------------------------
@@ -85,10 +78,19 @@ class LoginResponse(BaseModel):
 
 class CreateUserRequest(BaseModel):
     email: str
-    password: str
+    password: str = Field(min_length=8, max_length=128)
     full_name: str
     role: UserRole = UserRole.EMPLOYEE
     team_id: Optional[str] = None
+
+    @field_validator("password")
+    @classmethod
+    def _password_complexity(cls, value: str) -> str:
+        if not any(c.isupper() for c in value):
+            raise ValueError("Password must contain at least one uppercase letter")
+        if not any(c.isdigit() for c in value):
+            raise ValueError("Password must contain at least one digit")
+        return value
 
 
 # --------------------------------------------------------------------------
@@ -286,101 +288,4 @@ class WSEvent(BaseModel):
     type: str
     run_id: str
     payload: dict[str, Any] = Field(default_factory=dict)
-
-
-# --------------------------------------------------------------------------
-# AIDE (AI-Driven Enterprise) 30-Minute Startup Framework
-# Inspired by Paul Cheek (MIT) methodology
-# --------------------------------------------------------------------------
-
-class AIDEGenerateRequest(BaseModel):
-    idea_prompt: str
-    industry: str = "Technology"
-    target_market: str = "B2B SaaS"
-    founder_notes: str = ""
-
-
-class AIDEPersonaValidation(BaseModel):
-    id: str = Field(default_factory=_id)
-    persona_name: str
-    role_title: str
-    industry: str
-    reaction: str
-    key_objections: list[str] = Field(default_factory=list)
-    desired_features: list[str] = Field(default_factory=list)
-    willingness_to_pay_usd_monthly: float = 0.0
-    sentiment_score: float = 0.85  # 0.0 to 1.0
-
-
-class AIDEProForma(BaseModel):
-    year1_revenue_usd: float
-    year2_revenue_usd: float
-    year3_revenue_usd: float
-    year5_revenue_usd: float
-    cac_usd: float
-    ltv_usd: float
-    gross_margin_percent: float
-    payback_period_months: float
-    headcount_year1: int
-    headcount_year5: int
-
-
-class AIDEBrandIdentity(BaseModel):
-    company_name: str
-    tagline: str
-    brand_voice: str
-    primary_color: str
-    secondary_color: str
-    accent_color: str
-    logo_prompt: str
-
-
-class AIDEPitchSlide(BaseModel):
-    slide_number: int
-    title: str
-    key_takeaway: str
-    bullet_points: list[str] = Field(default_factory=list)
-
-
-class AIDEPitchDeck(BaseModel):
-    title: str
-    target_investor: str
-    slides: list[AIDEPitchSlide] = Field(default_factory=list)
-
-
-class AIDESalesCampaign(BaseModel):
-    target_buyer_title: str
-    ideal_customer_profile: str
-    cold_email_subject: str
-    cold_email_body: str
-    followup_email_body: str
-    estimated_lead_conversion_rate: float = 0.045
-
-
-class AIDEProductSpec(BaseModel):
-    mvp_name: str
-    value_proposition: str
-    core_features: list[str] = Field(default_factory=list)
-    tech_stack: list[str] = Field(default_factory=list)
-    vibecoding_prompt: str
-
-
-class AIDEVenture(BaseModel):
-    id: str = Field(default_factory=_id)
-    title: str
-    problem_statement: str
-    reddit_pain_points: list[str] = Field(default_factory=list)
-    central_brain_summary: str
-    business_plan_summary: str
-    tam_usd_billions: float = 1.5
-    pricing_model: str = "$99/mo per seat"
-    go_to_market_strategy: str = "Product-led growth + outbound cold email"
-    brand: AIDEBrandIdentity
-    pitch_deck: AIDEPitchDeck
-    product_spec: AIDEProductSpec
-    sales_campaign: AIDESalesCampaign
-    pro_forma: AIDEProForma
-    synthetic_validations: list[AIDEPersonaValidation] = Field(default_factory=list)
-    workforce_team_id: Optional[str] = None
-    created_at: str = Field(default_factory=_now)
 

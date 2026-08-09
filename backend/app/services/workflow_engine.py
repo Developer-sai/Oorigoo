@@ -8,13 +8,14 @@ then the graph resumes from its persisted checkpoint.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, TypedDict
 
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from app.core import db as _db
+from app.core.sanitize import sanitize_text, wrap_as_context
+from app.core.utils import now_iso as _now
 from app.core.schemas import (
     AgentDefinition,
     GovernanceDecision,
@@ -41,13 +42,14 @@ _checkpointer = MemorySaver()
 _DOC_TABLE = "workflow_runs"
 
 _runs: dict[str, WorkflowRun] = {}
+# run_id -> team snapshot at run time. Deliberate, not redundant with
+# workforce_generator's team_id -> team registry: this is what each node
+# closure and _sync_after_step actually read during execution, so a run
+# keeps using the team as it was when the run started even if the source
+# team is edited later, and it avoids a DB round-trip per agent step.
 _teams: dict[str, WorkforceTeam] = {}
 _compiled: dict[str, Any] = {}
 _configs: dict[str, dict] = {}
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _load_runs() -> None:
@@ -124,19 +126,24 @@ def _make_node(agent: AgentDefinition, collection_name: str, run_id: str, indust
         else:
             retrieved = memory_store.query(collection_name, agent.goal, n_results=3)
             context = "\n".join(retrieved) or state["context"]
+            # Uploaded documents and stored memory are untrusted input from the
+            # LLM's perspective -- sanitize before it ever reaches a prompt.
+            context = sanitize_text(context, max_len=4000)
 
             past_corrections = learning.corrections_for(agent.archetype.value, industry)
             if past_corrections:
                 # Front-loaded: even the crude heuristic provider (which just takes the
                 # first few sentences of context) will surface these; a real LLM would
                 # weigh them regardless of position, but leading with them is still best practice.
+                # corrections_for() results are already sanitized at write time (see
+                # learning.record_correction), so no second pass needed here.
                 examples = "\n".join(
                     f"- A past output was corrected to: {c.corrected_output[:200]}" for c in past_corrections
                 )
                 context = f"Apply lessons from past human corrections:\n{examples}\n\n{context}"
 
             prompt = f"[{agent.name}] Goal: {agent.goal}\nInstructions: {agent.instructions}"
-            output = _provider.complete(prompt, context)
+            output = _provider.complete(prompt, wrap_as_context(context))
 
         step.output = output
         step.status = StepStatus.COMPLETE

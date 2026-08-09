@@ -8,7 +8,16 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.core.auth import CurrentUser, create_access_token, get_current_user, require_admin, verify_password
+from app.core.auth import (
+    CurrentUser,
+    assert_not_locked_out,
+    clear_failed_logins,
+    create_access_token,
+    get_current_user,
+    register_failed_login,
+    require_admin,
+    verify_password,
+)
 from app.core.schemas import CreateUserRequest, LoginRequest, LoginResponse, User
 from app.services import company
 
@@ -17,16 +26,22 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 @router.post("/login", response_model=LoginResponse)
 async def login(body: LoginRequest) -> LoginResponse:
+    assert_not_locked_out(body.email)
+
     found = company.get_user_by_email(body.email)
     if not found:
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    user, password_hash = found
-    if not verify_password(body.password, password_hash):
+        register_failed_login(body.email)
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
+    user, password_hash, token_version = found
+    if not verify_password(body.password, password_hash):
+        register_failed_login(body.email)
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    clear_failed_logins(body.email)
     token_user = CurrentUser(
         id=user.id, org_id=user.org_id, email=user.email, full_name=user.full_name,
-        role=user.role.value, team_id=user.team_id,
+        role=user.role.value, team_id=user.team_id, token_version=token_version,
     )
     token = create_access_token(token_user)
     return LoginResponse(access_token=token, user=user)

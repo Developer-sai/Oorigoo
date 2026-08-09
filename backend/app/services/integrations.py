@@ -13,8 +13,6 @@ already in use / stdlib.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import requests
 
 from app.core import config
@@ -33,10 +31,6 @@ _results: dict[str, list[IntegrationResult]] = {}
 
 _TIMEOUT_SECONDS = 6
 _PLACEHOLDER_HOSTS = ("example.com", "example.org", "your-webhook", "localhost:0")
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _load() -> None:

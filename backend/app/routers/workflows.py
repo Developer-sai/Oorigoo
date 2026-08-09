@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
-from app.core.auth import get_current_user
+from app.core.auth import get_current_user, verify_token
 from app.core.schemas import IntegrationResult, WorkflowRun
 from app.services import integrations, workflow_engine, workforce_generator
 from app.services.ws_manager import manager
@@ -43,11 +43,16 @@ async def get_executions(run_id: str) -> list[IntegrationResult]:
 
 
 @router.websocket("/ws/{run_id}")
-async def workflow_ws(websocket: WebSocket, run_id: str) -> None:
-    # Not gated behind HTTP bearer auth -- browsers can't set custom headers on
-    # the WebSocket handshake. The run_id itself is an unguessable 12-char id,
-    # and the stream only carries step-progress events already visible to any
-    # authenticated user who can fetch the run over the REST API above.
+async def workflow_ws(websocket: WebSocket, run_id: str, token: str = "") -> None:
+    # Browsers can't set custom headers on a WebSocket handshake, so the JWT
+    # travels as a query parameter instead of an Authorization header. Same
+    # token, same validation (including the token_version revocation check)
+    # as every REST call. Closing before accept() means the handshake never
+    # upgrades -- ASGI servers (uvicorn) reject it as a plain HTTP 403, so an
+    # unauthenticated client never joins the broadcast.
+    if not token or verify_token(token) is None:
+        await websocket.close(code=4001)
+        return
     await manager.connect(run_id, websocket)
     try:
         while True:

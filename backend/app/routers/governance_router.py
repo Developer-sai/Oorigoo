@@ -1,19 +1,23 @@
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.auth import CurrentUser, get_current_user
 from app.core.schemas import AuditLogEntry, GovernanceDecision, GovernanceRequest, WorkflowRun
 from app.services import governance, learning, workflow_engine, workforce_generator
+
+logger = logging.getLogger("oorigoo.governance")
 
 router = APIRouter(prefix="/api/governance", tags=["governance"], dependencies=[Depends(get_current_user)])
 
 
 class DecisionRequest(BaseModel):
     decision: GovernanceDecision
-    notes: str = ""
-    modified_output: str | None = None
+    notes: str = Field(default="", max_length=1000)
+    modified_output: str | None = Field(default=None, max_length=5000)
 
 
 class DecisionResponse(BaseModel):
@@ -51,13 +55,11 @@ async def decide(
     if body.decision == GovernanceDecision.MODIFY and not body.modified_output:
         raise HTTPException(status_code=400, detail="modified_output is required for a modify decision")
     if not workflow_engine.is_resumable(req.run_id):
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "This run's execution state was lost in a server restart and cannot be resumed "
-                "(Oorigoo doesn't persist in-flight LangGraph state without a database). Start a new run."
-            ),
+        logger.warning(
+            "Rejected decide() on run_id=%s: not resumable (likely orphaned by a server restart)",
+            req.run_id,
         )
+        raise HTTPException(status_code=409, detail="This run cannot be resumed. Please start a new workflow.")
 
     # Reviewer identity comes from the authenticated session, not client input --
     # trusting a client-supplied name would let anyone spoof who approved what.

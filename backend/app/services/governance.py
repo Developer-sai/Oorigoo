@@ -6,10 +6,9 @@ Persisted to SQLite so the queue and audit trail survive a restart.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from app.core import db as _db
 from app.core.schemas import AuditLogEntry, GovernanceDecision, GovernanceRequest, GovernanceStatus
+from app.core.utils import now_iso as _now
 
 _REQUESTS_TABLE = "governance_requests"
 _AUDIT_TABLE = "audit_log"
@@ -22,10 +21,6 @@ _DECISION_TO_STATUS = {
     GovernanceDecision.MODIFY: GovernanceStatus.MODIFIED,
     GovernanceDecision.REJECT: GovernanceStatus.REJECTED,
 }
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _load() -> None:

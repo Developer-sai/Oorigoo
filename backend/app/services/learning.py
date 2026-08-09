@@ -10,20 +10,12 @@ past human feedback instead of repeating the same mistake indefinitely.
 """
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timezone
-
 from pydantic import BaseModel, Field
 
 from app.core import db as _db
-
-
-def _id() -> str:
-    return uuid.uuid4().hex[:12]
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+from app.core.sanitize import sanitize_text
+from app.core.utils import new_id as _id
+from app.core.utils import now_iso as _now
 
 
 class LearningRecord(BaseModel):
@@ -54,12 +46,15 @@ _load()
 def record_correction(
     archetype: str, role_title: str, industry: str, original: str, corrected: str
 ) -> LearningRecord:
+    # Sanitized at write time: this text gets re-injected verbatim into future
+    # agent prompts via corrections_for(), so it needs to be clean once, here,
+    # rather than trusted to be re-sanitized correctly at every future read site.
     record = LearningRecord(
         archetype=archetype,
         role_title=role_title,
         industry=industry,
-        original_output=original,
-        corrected_output=corrected,
+        original_output=sanitize_text(original, max_len=2000),
+        corrected_output=sanitize_text(corrected, max_len=2000),
     )
     _records.append(record)
     _db.doc_upsert(_DOC_TABLE, record.id, record.model_dump(), parent_id=archetype, created_at=record.created_at)

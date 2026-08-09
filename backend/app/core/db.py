@@ -34,7 +34,6 @@ DOC_TABLES = (
     "audit_log",
     "learning_records",
     "integration_results",
-    "aide_ventures",
 )
 
 _RELATIONAL_SCHEMA = """
@@ -61,6 +60,7 @@ CREATE TABLE IF NOT EXISTS users (
     full_name TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'employee',
     team_id TEXT REFERENCES teams(id) ON DELETE SET NULL,
+    token_version INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 
@@ -109,11 +109,21 @@ def connect():
         conn.close()
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
+    """Lightweight migration: add a column to an existing table if it isn't
+    there yet. CREATE TABLE IF NOT EXISTS alone won't add new columns to a
+    database that already exists from before this column was introduced."""
+    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in existing:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
+
+
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(_RELATIONAL_SCHEMA)
         for table in DOC_TABLES:
             conn.executescript(_doc_table_schema(table))
+        _ensure_column(conn, "users", "token_version", "token_version INTEGER NOT NULL DEFAULT 0")
 
 
 init_db()

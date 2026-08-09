@@ -51,7 +51,7 @@ class OpenAIProvider(LLMProvider):
         client = OpenAI(api_key=config.OPENAI_API_KEY)
         full_prompt = f"{prompt}\n\nContext:\n{context}" if context else prompt
         resp = client.chat.completions.create(
-            model="gpt-4o-mini",
+            model=config.OPENAI_MODEL,
             messages=[{"role": "user", "content": full_prompt}],
         )
         return resp.choices[0].message.content.strip()
@@ -71,6 +71,36 @@ class AnthropicProvider(LLMProvider):
         return resp.content[0].text.strip()
 
 
+class OpenRouterProvider(LLMProvider):
+    """Routes requests through openrouter.ai using the OpenAI-compatible API.
+
+    Drop-in access to 200+ models (GPT-4.5, Claude, Gemini, Llama, Mistral…)
+    with a single API key. Activate by setting:
+        OORIGOO_LLM_PROVIDER=openrouter
+        OPENROUTER_API_KEY=sk-or-v1-...
+        OPENROUTER_MODEL=openai/gpt-4.5   # or any model slug from openrouter.ai/models
+    """
+
+    def complete(self, prompt: str, context: str = "") -> str:
+        from openai import OpenAI
+
+        client = OpenAI(
+            api_key=config.OPENROUTER_API_KEY,
+            base_url=config.OPENROUTER_BASE_URL,
+        )
+        full_prompt = f"{prompt}\n\nContext:\n{context}" if context else prompt
+        resp = client.chat.completions.create(
+            model=config.OPENROUTER_MODEL,
+            messages=[{"role": "user", "content": full_prompt}],
+            extra_headers={
+                # OpenRouter recommends these headers for routing & analytics
+                "HTTP-Referer": "https://oorigoo.ai",
+                "X-Title": "Oorigoo AI Workforce OS",
+            },
+        )
+        return resp.choices[0].message.content.strip()
+
+
 def get_provider() -> LLMProvider:
     provider = config.LLM_PROVIDER.lower()
     if provider == "ollama":
@@ -79,4 +109,6 @@ def get_provider() -> LLMProvider:
         return OpenAIProvider()
     if provider == "anthropic":
         return AnthropicProvider()
+    if provider == "openrouter":
+        return OpenRouterProvider()
     return HeuristicProvider()

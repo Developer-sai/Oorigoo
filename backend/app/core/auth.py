@@ -1,17 +1,20 @@
 """Simple JWT auth. No new native dependencies: password hashing is stdlib
 (hashlib.pbkdf2_hmac), tokens are pyjwt (pure Python, MIT licensed).
 
-Trade-off, stated plainly: the JWT's claims (id/org/role) are trusted for
-the lifetime of the token rather than re-checked against the DB on every
-request. That's the standard stateless-JWT trade-off -- a role change or
-deactivation takes effect on next login, not instantly. Fine for a single
-300-person company's internal tool; revisit if that ever stops being true.
+Every request checks the token's embedded `token_version` against the
+user's current value in the database (one indexed SQLite read). This means
+a password change, role change, or account deactivation invalidates every
+outstanding token immediately -- see company.bump_token_version(). It costs
+a DB read per request instead of a purely stateless JWT; at this app's
+scale (one company, SQLite) that's negligible and worth the immediacy.
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
 import secrets
+import time
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -48,6 +51,7 @@ class CurrentUser(BaseModel):
     full_name: str
     role: str
     team_id: str | None = None
+    token_version: int = 0
 
 
 def create_access_token(user: CurrentUser) -> str:
@@ -59,6 +63,7 @@ def create_access_token(user: CurrentUser) -> str:
         "full_name": user.full_name,
         "role": user.role,
         "team_id": user.team_id,
+        "token_version": user.token_version,
         "iat": now,
         "exp": now + timedelta(hours=config.JWT_EXPIRY_HOURS),
     }
@@ -80,7 +85,27 @@ def _decode_token(token: str) -> CurrentUser:
         full_name=payload["full_name"],
         role=payload["role"],
         team_id=payload.get("team_id"),
+        token_version=payload.get("token_version", 0),
     )
+
+
+def verify_token(token: str) -> CurrentUser | None:
+    """Decode + validate a token, including the token_version revocation
+    check. Returns None instead of raising on any failure -- used where an
+    HTTPException isn't appropriate, e.g. the WebSocket handshake."""
+    try:
+        user = _decode_token(token)
+    except HTTPException:
+        return None
+
+    # Deferred import: app.services.company imports hash_password from this
+    # module, so importing it at module load time here would be circular.
+    from app.services import company
+
+    current_version = company.get_token_version(user.id)
+    if current_version is None or current_version != user.token_version:
+        return None
+    return user
 
 
 async def get_current_user(
@@ -88,7 +113,13 @@ async def get_current_user(
 ) -> CurrentUser:
     if not credentials:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
-    return _decode_token(credentials.credentials)
+    user = verify_token(credentials.credentials)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired session, please log in again",
+        )
+    return user
 
 
 async def require_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
@@ -101,3 +132,36 @@ async def require_manager_or_admin(user: CurrentUser = Depends(get_current_user)
     if user.role not in ("admin", "manager"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Manager or admin access required")
     return user
+
+
+# --------------------------------------------------------------------------
+# Login brute-force protection. In-memory, per-process -- consistent with
+# the rest of this app's single-worker deployment (see README). Keyed by
+# the *attempted* email, not IP, so it can't be bypassed by rotating source
+# IPs the way the global rate limiter's per-IP window can be.
+# --------------------------------------------------------------------------
+
+_failed_attempts: dict[str, list[float]] = defaultdict(list)
+
+
+def register_failed_login(email: str) -> None:
+    now = time.monotonic()
+    attempts = _failed_attempts[email.lower().strip()]
+    attempts.append(now)
+    cutoff = now - config.LOGIN_LOCKOUT_SECONDS
+    _failed_attempts[email.lower().strip()] = [t for t in attempts if t > cutoff]
+
+
+def clear_failed_logins(email: str) -> None:
+    _failed_attempts.pop(email.lower().strip(), None)
+
+
+def assert_not_locked_out(email: str) -> None:
+    now = time.monotonic()
+    cutoff = now - config.LOGIN_LOCKOUT_SECONDS
+    attempts = [t for t in _failed_attempts.get(email.lower().strip(), []) if t > cutoff]
+    if len(attempts) >= config.MAX_LOGIN_ATTEMPTS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed login attempts. Try again in {config.LOGIN_LOCKOUT_SECONDS} seconds.",
+        )

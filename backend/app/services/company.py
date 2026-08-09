@@ -128,18 +128,38 @@ def create_user(org_id: str, body: CreateUserRequest) -> User:
     return user
 
 
-def get_user_by_email(email: str) -> tuple[User, str] | None:
-    """Returns (User, password_hash), or None if no account exists."""
+def get_user_by_email(email: str) -> tuple[User, str, int] | None:
+    """Returns (User, password_hash, token_version), or None if no account exists."""
     with db.connect() as conn:
         row = conn.execute("SELECT * FROM users WHERE email = ?", (email.lower().strip(),)).fetchone()
     if not row:
         return None
     data = dict(row)
     password_hash = data.pop("password_hash")
-    return User(**data), password_hash
+    token_version = data.pop("token_version")
+    return User(**data), password_hash, token_version
+
+
+def get_token_version(user_id: str) -> int | None:
+    """Cheap single-column check used on every authenticated request to see
+    if a token issued before a password reset / role change / deactivation
+    is still valid. Returns None if the user no longer exists."""
+    with db.connect() as conn:
+        row = conn.execute("SELECT token_version FROM users WHERE id = ?", (user_id,)).fetchone()
+    return row["token_version"] if row else None
+
+
+def bump_token_version(user_id: str) -> None:
+    """Invalidates every token issued for this user before now. Call this on
+    password change, role change, or account deactivation."""
+    with db.connect() as conn:
+        conn.execute("UPDATE users SET token_version = token_version + 1 WHERE id = ?", (user_id,))
 
 
 def list_users(org_id: str) -> list[User]:
     with db.connect() as conn:
         rows = conn.execute("SELECT * FROM users WHERE org_id = ? ORDER BY created_at", (org_id,)).fetchall()
-    return [User(**{k: v for k, v in dict(r).items() if k != "password_hash"}) for r in rows]
+    return [
+        User(**{k: v for k, v in dict(r).items() if k not in ("password_hash", "token_version")})
+        for r in rows
+    ]

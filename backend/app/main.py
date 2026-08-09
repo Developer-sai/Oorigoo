@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -8,16 +9,29 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core import config
 from app.core.logging_config import configure_logging
-from app.core.middleware import RateLimitMiddleware, RequestLoggingMiddleware
-from app.routers import aide_router, auth_router, company_router, documents, governance_router, insights, workflows, workforce
+from app.core.middleware import RateLimitMiddleware, RequestLoggingMiddleware, SecurityHeadersMiddleware
+from app.routers import auth_router, company_router, documents, governance_router, insights, workflows, workforce
 
 configure_logging()
 logger = logging.getLogger("oorigoo")
 
+# Fail fast rather than silently run an internal tool wide open: refuse to
+# start with the built-in JWT secret once OORIGOO_ENV=production is set. In
+# any other environment this is a loud warning, not a hard stop, so local
+# dev and the seeded demo keep working with zero setup.
+if config.ENV == "production" and config.JWT_SECRET == config.INSECURE_DEFAULT_JWT_SECRET:
+    print(
+        "FATAL: OORIGOO_ENV=production but OORIGOO_JWT_SECRET is unset. "
+        "Refusing to start with a forgeable, publicly-known signing secret. "
+        "Set OORIGOO_JWT_SECRET to a real random value.",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    logger.info("Oorigoo backend starting | llm_provider=%s", config.LLM_PROVIDER)
+    logger.info("Oorigoo backend starting | llm_provider=%s | env=%s", config.LLM_PROVIDER, config.ENV)
     if config.JWT_SECRET == config.INSECURE_DEFAULT_JWT_SECRET:
         logger.warning(
             "OORIGOO_JWT_SECRET is not set -- using the insecure built-in default. "
@@ -39,9 +53,10 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(
     RateLimitMiddleware,
@@ -56,10 +71,8 @@ app.include_router(workforce.router)
 app.include_router(workflows.router)
 app.include_router(governance_router.router)
 app.include_router(insights.router)
-app.include_router(aide_router.router)
-
 
 
 @app.get("/api/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok", "service": "oorigoo-backend", "llm_provider": config.LLM_PROVIDER}
+    return {"status": "ok", "service": "oorigoo-backend"}

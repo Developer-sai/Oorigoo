@@ -97,15 +97,14 @@ export const api = {
   getDepartments: () => request("/insights/departments"),
   getLearningRecords: () => request("/insights/learning"),
   getLearningStats: () => request("/insights/learning/stats"),
-
-  generateAIDEVenture: (body) => request("/aide/generate", { method: "POST", body: JSON.stringify(body) }),
-  listAIDEVentures: () => request("/aide/ventures"),
-  getAIDEVenture: (id) => request(`/aide/ventures/${id}`),
 };
 
 export function openWorkflowSocket(runId, onEvent) {
   const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-  const socket = new WebSocket(`${protocol}://${window.location.host}/api/workflows/ws/${runId}`);
+  const token = getToken();
+  const socket = new WebSocket(
+    `${protocol}://${window.location.host}/api/workflows/ws/${runId}?token=${encodeURIComponent(token || "")}`
+  );
   socket.onmessage = (msg) => {
     try {
       onEvent(JSON.parse(msg.data));
