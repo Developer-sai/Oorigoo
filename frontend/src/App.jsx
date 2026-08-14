@@ -1,5 +1,7 @@
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { Building2, FileStack, Gauge, GitBranch, LogOut, Network, ShieldCheck, Workflow } from "lucide-react";
+import {
+  BarChart3, Boxes, Building2, Cpu, FileStack, Gauge, GitBranch, LogOut, Network, ShieldCheck, Workflow, Waypoints,
+} from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext.jsx";
 import Login from "./pages/Login.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
@@ -9,6 +11,10 @@ import GovernanceConsole from "./pages/GovernanceConsole.jsx";
 import ExecutionTracker from "./pages/ExecutionTracker.jsx";
 import KnowledgeGraph from "./pages/KnowledgeGraph.jsx";
 import CompanyHub from "./pages/CompanyHub.jsx";
+import ROIMetrics from "./pages/ROIMetrics.jsx";
+import ModelRouter from "./pages/ModelRouter.jsx";
+import SkillsHub from "./pages/SkillsHub.jsx";
+import StateGraphStudio from "./pages/StateGraphStudio.jsx";
 
 const NAV_ITEMS = [
   { to: "/", label: "Dashboard", icon: Gauge, end: true },
@@ -18,6 +24,10 @@ const NAV_ITEMS = [
   { to: "/governance", label: "Governance Console", icon: ShieldCheck },
   { to: "/runs", label: "Execution Tracker", icon: Workflow },
   { to: "/knowledge-graph", label: "Knowledge Graph", icon: Network },
+  { to: "/skills", label: "Agent Skills", icon: Boxes },
+  { to: "/state-graphs", label: "State Graphs", icon: Waypoints },
+  { to: "/roi", label: "Enterprise ROI", icon: BarChart3 },
+  { to: "/router", label: "Model Router", icon: Cpu },
 ];
 
 function ProtectedShell() {
@@ -73,6 +83,10 @@ function ProtectedShell() {
           <Route path="/runs" element={<ExecutionTracker />} />
           <Route path="/runs/:runId" element={<ExecutionTracker />} />
           <Route path="/knowledge-graph" element={<KnowledgeGraph />} />
+          <Route path="/skills" element={<SkillsHub />} />
+          <Route path="/state-graphs" element={<StateGraphStudio />} />
+          <Route path="/roi" element={<ROIMetrics />} />
+          <Route path="/router" element={<ModelRouter />} />
         </Routes>
       </main>
     </div>

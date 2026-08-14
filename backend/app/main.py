@@ -10,7 +10,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core import config
 from app.core.logging_config import configure_logging
 from app.core.middleware import RateLimitMiddleware, RequestLoggingMiddleware, SecurityHeadersMiddleware
-from app.routers import auth_router, company_router, documents, governance_router, insights, workflows, workforce
+from app.routers import (
+    auth_router,
+    budget_router,
+    company_router,
+    documents,
+    governance_router,
+    insights,
+    metrics_router,
+    skills_router,
+    state_graph_router,
+    workflows,
+    workforce,
+)
 
 configure_logging()
 logger = logging.getLogger("oorigoo")
@@ -71,6 +83,10 @@ app.include_router(workforce.router)
 app.include_router(workflows.router)
 app.include_router(governance_router.router)
 app.include_router(insights.router)
+app.include_router(metrics_router.router)
+app.include_router(budget_router.router)
+app.include_router(skills_router.router)
+app.include_router(state_graph_router.router)
 
 
 @app.get("/api/health")

@@ -451,3 +451,145 @@ select.field {
   background: var(--panel-border);
   margin: 20px 0;
 }
+
+/* ------------------------------------------------------------------ */
+/* State Graph Studio                                                  */
+/* ------------------------------------------------------------------ */
+
+.btn.sm {
+  padding: 7px 12px;
+  font-size: 12px;
+  gap: 6px;
+}
+
+.state-graph-studio-body {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.state-graph-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.state-graph-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(10, 13, 20, 0.7);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  padding: 5px;
+}
+
+.state-graph-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+}
+
+.state-graph-viewport svg {
+  display: block;
+}
+
+.state-graph-minimap {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  width: 150px;
+  height: 110px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: rgba(10, 13, 20, 0.85);
+  pointer-events: none;
+}
+
+.state-node-pulse {
+  animation: state-node-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes state-node-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.state-node-inspector {
+  flex: 0 0 320px;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--panel);
+  padding: 18px;
+  max-height: 620px;
+  overflow-y: auto;
+}
+
+.state-graph-modal-body {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.state-sim-progress {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.state-sim-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--panel-border);
+  cursor: pointer;
+  transition: background 0.15s, transform 0.15s;
+}
+
+.state-sim-dot:hover {
+  transform: scale(1.25);
+}
+
+.state-sim-dot.done {
+  background: var(--teal);
+}
+
+.state-sim-dot.active {
+  background: var(--accent);
+  transform: scale(1.4);
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 5, 9, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 24px;
+}
+
+.modal-panel {
+  background: var(--bg-elevated);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+  padding: 22px;
+  width: 100%;
+  max-width: 980px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+}

@@ -37,6 +37,37 @@ async function request(path, options = {}) {
   return res.json();
 }
 
+// For endpoints that return a binary/file body (skill export .zip, etc.)
+// instead of JSON -- request() above always parses JSON, which would
+// throw on these.
+async function downloadFile(path, fallbackFilename) {
+  const token = getToken();
+  const res = await fetch(`${BASE}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (res.status === 401) {
+    setToken(null);
+    onUnauthorized();
+  }
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(detail.detail || `Request failed: ${res.status}`);
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename="?([^"]+)"?/);
+  const filename = match ? match[1] : fallbackFilename;
+
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+}
+
 export const api = {
   login: (email, password) =>
     request("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
@@ -97,6 +128,39 @@ export const api = {
   getDepartments: () => request("/insights/departments"),
   getLearningRecords: () => request("/insights/learning"),
   getLearningStats: () => request("/insights/learning/stats"),
+
+  getROIMetrics: () => request("/metrics/roi"),
+  getRouterStats: () => request("/metrics/router"),
+  getDistilledSkills: () => request("/metrics/skills"),
+  getBudgetStats: () => request("/budget/stats"),
+  getTeamBudget: (teamId) => request(`/budget/team/${teamId}`),
+
+  listSkills: () => request("/skills"),
+  discoverSkills: () => request("/skills/discover"),
+  validateSkill: (content) => request("/skills/validate", { method: "POST", body: JSON.stringify({ content }) }),
+  uploadSkill: (file) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request("/skills/upload", { method: "POST", body: form });
+  },
+  getSkill: (id) => request(`/skills/${id}`),
+  bindSkill: (id, archetypes) =>
+    request(`/skills/${id}/bind`, { method: "POST", body: JSON.stringify({ archetypes }) }),
+  exportSkill: (id, filename) => downloadFile(`/skills/${id}/export`, filename || `${id}.zip`),
+  distillSkill: (recordId) => request(`/skills/distill/${recordId}`, { method: "POST" }),
+
+  getWorkforceStateGraph: (teamId) => request(`/state-graphs/workforces/${teamId}`),
+  getAgentStateGraph: (teamId, agentId) => request(`/state-graphs/workforces/${teamId}/agents/${agentId}`),
+  getArchetypeStateGraph: (archetype) => request(`/state-graphs/archetypes/${archetype}`),
+  exportAgentStateGraphCode: (teamId, agentId, filename) =>
+    downloadFile(`/state-graphs/workforces/${teamId}/agents/${agentId}/code`, filename || `${agentId}.py`),
+  exportArchetypeStateGraphCode: (archetype, filename) =>
+    downloadFile(`/state-graphs/archetypes/${archetype}/code`, filename || `${archetype}_agent_workflow.py`),
+  simulateStateGraph: (entityType, entityId, inputPayload) =>
+    request("/state-graphs/simulate", {
+      method: "POST",
+      body: JSON.stringify({ entity_type: entityType, entity_id: entityId, input_payload: inputPayload || null }),
+    }),
 };
 
 export function openWorkflowSocket(runId, onEvent) {

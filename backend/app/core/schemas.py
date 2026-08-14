@@ -146,6 +146,10 @@ class AgentDefinition(BaseModel):
     instructions: str
     order: int
     requires_human_approval: bool = False
+    # Why this agent belongs in the pipeline at all -- what it does faster/
+    # more consistently than a human doing this role manually. Shown to the
+    # user during architecture review, before they approve the design.
+    rationale: str = ""
 
 
 # --------------------------------------------------------------------------
@@ -171,6 +175,7 @@ class IntegrationConfig(BaseModel):
 
 
 class IntegrationExecutionStatus(str, Enum):
+    PENDING = "pending"
     SENT = "sent"
     SIMULATED = "simulated"
     FAILED = "failed"
@@ -187,6 +192,17 @@ class IntegrationResult(BaseModel):
     timestamp: str = Field(default_factory=_now)
 
 
+class ArchitectureStatus(str, Enum):
+    """Gate between "here's the proposed agent architecture" and "this can
+    actually be run": a freshly generated workforce starts PENDING_APPROVAL
+    -- the user reviews the agent roster, goals, and rationale -- and only
+    an explicit approve_architecture() call (see workforce_generator.py)
+    moves it to APPROVED, which workflows.py requires before start_run().
+    """
+    PENDING_APPROVAL = "pending_approval"
+    APPROVED = "approved"
+
+
 class WorkforceTeam(BaseModel):
     id: str = Field(default_factory=_id)
     name: str
@@ -195,6 +211,14 @@ class WorkforceTeam(BaseModel):
     integrations: list[IntegrationConfig] = Field(default_factory=list)
     estimated_hours_saved_per_week: float = 0.0
     estimated_cost_saved_per_month_usd: float = 0.0
+    # Background research brief on the role itself (typical day-to-day work,
+    # common manual failure modes, where agents beat a human on speed/
+    # consistency) -- generated once alongside the agent roster, shown next
+    # to it during architecture review.
+    role_research_summary: str = ""
+    architecture_status: ArchitectureStatus = ArchitectureStatus.PENDING_APPROVAL
+    approved_by: Optional[str] = None
+    approved_at: Optional[str] = None
     created_at: str = Field(default_factory=_now)
 
 
@@ -271,6 +295,11 @@ class GovernanceRequest(BaseModel):
     reviewer: Optional[str] = None
     decision_notes: str = ""
     modified_output: Optional[str] = None
+    # Line-level Myers diff summary between `recommendation` and
+    # `modified_output` (see app.services.governance.decide()) -- a
+    # surgical record of exactly what the reviewer changed, instead of the
+    # audit trail only ever showing two full-text blobs to compare by eye.
+    diff_summary: str = ""
     created_at: str = Field(default_factory=_now)
     decided_at: Optional[str] = None
 
@@ -282,10 +311,59 @@ class AuditLogEntry(BaseModel):
     detail: str = ""
     actor: str = "system"
     timestamp: str = Field(default_factory=_now)
+    # Hash-chain (blockchain-style tamper evidence): entry_hash = SHA256(prev_hash +
+    # this entry's payload). A gap or a modified historical entry breaks the
+    # chain from that point forward -- see app.services.governance.verify_audit_chain().
+    prev_hash: str = ""
+    entry_hash: str = ""
 
 
 class WSEvent(BaseModel):
     type: str
     run_id: str
     payload: dict[str, Any] = Field(default_factory=dict)
+
+
+# --------------------------------------------------------------------------
+# Agent Skills (agentskills.io open standard) -- version-controlled skill
+# folders (SKILL.md + optional scripts/references/assets) that agents load
+# progressively: metadata always resident, full instructions only once a
+# task activates the skill, resource files only when actually referenced.
+# See app.services.skill_parser / skill_engine.
+# --------------------------------------------------------------------------
+
+class SkillFrontmatter(BaseModel):
+    """The YAML frontmatter of a SKILL.md file, per the agentskills.io spec."""
+    name: str
+    description: str
+    license: Optional[str] = None
+    compatibility: Optional[str] = None
+    metadata: dict[str, str] = Field(default_factory=dict)
+    allowed_tools: str = Field(default="", alias="allowed-tools")
+
+    model_config = {"populate_by_name": True}
+
+
+class SkillValidationResult(BaseModel):
+    is_valid: bool
+    errors: list[str] = Field(default_factory=list)
+
+
+class AgentSkillManifest(BaseModel):
+    id: str = Field(default_factory=_id)
+    frontmatter: SkillFrontmatter
+    body: str  # the Markdown instructions after the frontmatter
+    source: str = "uploaded"  # "uploaded" | "distilled"
+    bound_archetypes: list[str] = Field(default_factory=list)  # empty = usable by every archetype
+    resource_files: list[str] = Field(default_factory=list)  # relative paths under scripts/references/assets
+    created_at: str = Field(default_factory=_now)
+
+
+class SkillActivation(BaseModel):
+    """One skill judged relevant to a specific agent step -- see
+    app.services.skill_engine.activate_skills_for_task()."""
+    skill_id: str
+    skill_name: str
+    matched_on: str
+    score: float
 

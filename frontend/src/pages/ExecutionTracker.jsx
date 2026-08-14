@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowRight, CheckCircle2, Loader2, Plug, ShieldAlert } from "lucide-react";
+import { ArrowRight, CheckCircle2, Loader2, Plug, ShieldAlert, Waypoints } from "lucide-react";
 import { api, openWorkflowSocket } from "../api/client.js";
+import StateGraphModal from "../components/StateGraphModal.jsx";
 
 const STATUS_LABEL = {
   pending: "pending",
@@ -21,6 +22,7 @@ export default function ExecutionTracker() {
   const [runs, setRuns] = useState([]);
   const [executions, setExecutions] = useState([]);
   const [error, setError] = useState("");
+  const [stateGraphView, setStateGraphView] = useState(null); // { mode: "agent", agentId } | { mode: "workforce" }
   const socketRef = useRef(null);
 
   useEffect(() => {
@@ -102,7 +104,12 @@ export default function ExecutionTracker() {
           <h1 className="page-title">{run.team_name}</h1>
           <p className="page-subtitle">Run {run.id}</p>
         </div>
-        <span className={"badge " + run.status}>{STATUS_LABEL[run.status] || run.status}</span>
+        <div className="flex-gap">
+          <button className="btn ghost sm" onClick={() => setStateGraphView({ mode: "workforce" })}>
+            <Waypoints size={13} /> View State Graph
+          </button>
+          <span className={"badge " + run.status}>{STATUS_LABEL[run.status] || run.status}</span>
+        </div>
       </div>
 
       {run.status === "paused_for_approval" && (
@@ -131,7 +138,16 @@ export default function ExecutionTracker() {
                 )}
                 <span className="row-title">{step.agent_name}</span>
               </div>
-              <span className={"badge " + step.status}>{STATUS_LABEL[step.status] || step.status}</span>
+              <div className="flex-gap">
+                <button
+                  className="btn ghost sm"
+                  onClick={() => setStateGraphView({ mode: "agent", agentId: step.agent_id })}
+                  title="View this agent's internal state graph"
+                >
+                  <Waypoints size={12} />
+                </button>
+                <span className={"badge " + step.status}>{STATUS_LABEL[step.status] || step.status}</span>
+              </div>
             </div>
             {step.output && <div className="output-block" style={{ marginTop: 8 }}>{step.output}</div>}
           </div>
@@ -164,6 +180,14 @@ export default function ExecutionTracker() {
           ))}
         </div>
       )}
+
+      <StateGraphModal
+        open={!!stateGraphView}
+        onClose={() => setStateGraphView(null)}
+        mode={stateGraphView?.mode === "agent" ? "agent" : "workforce"}
+        teamId={run.team_id}
+        agentId={stateGraphView?.agentId}
+      />
     </div>
   );
 }

@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowRight, Clock, DollarSign, Plug, PlayCircle, ShieldCheck, X } from "lucide-react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { ArrowRight, Boxes, Clock, DollarSign, Plug, PlayCircle, ShieldCheck, Waypoints, X } from "lucide-react";
 import { api } from "../api/client.js";
+import StateGraphModal from "../components/StateGraphModal.jsx";
 
 const INTEGRATION_KINDS = [
   { value: "slack_webhook", label: "Slack Webhook" },
@@ -19,6 +20,8 @@ export default function WorkforceStudio() {
   const [error, setError] = useState("");
   const [newIntegration, setNewIntegration] = useState({ kind: "generic_webhook", name: "", target: "" });
   const [addingIntegration, setAddingIntegration] = useState(false);
+  const [skillsByArchetype, setSkillsByArchetype] = useState({});
+  const [stateGraphView, setStateGraphView] = useState(null); // { mode: "agent", agentId } | { mode: "pipeline" }
 
   useEffect(() => {
     if (teamId && (!team || team.id !== teamId)) {
@@ -28,6 +31,21 @@ export default function WorkforceStudio() {
       api.listWorkforces().then(setTeams).catch(() => {});
     }
   }, [teamId]);
+
+  useEffect(() => {
+    api
+      .listSkills()
+      .then((skills) => {
+        const byArchetype = {};
+        for (const skill of skills) {
+          for (const archetype of skill.bound_archetypes) {
+            (byArchetype[archetype] ||= []).push(skill.frontmatter.name);
+          }
+        }
+        setSkillsByArchetype(byArchetype);
+      })
+      .catch(() => {});
+  }, []);
 
   async function handleRun() {
     setStarting(true);
@@ -136,17 +154,42 @@ export default function WorkforceStudio() {
       <div className="card" style={{ marginTop: 16 }}>
         <div className="flex-between" style={{ marginBottom: 16 }}>
           <div className="section-label" style={{ marginBottom: 0 }}>Agent Pipeline</div>
-          <button className="btn" onClick={handleRun} disabled={starting}>
-            {starting ? <span className="spinner" /> : <PlayCircle size={15} />}
-            Run Workflow
-          </button>
+          <div className="flex-gap">
+            <button className="btn ghost sm" onClick={() => setStateGraphView({ mode: "pipeline" })}>
+              <Waypoints size={13} /> View State Graph
+            </button>
+            <button className="btn" onClick={handleRun} disabled={starting}>
+              {starting ? <span className="spinner" /> : <PlayCircle size={15} />}
+              Run Workflow
+            </button>
+          </div>
         </div>
         <div className="pipeline">
-          {ordered.map((agent, i) => (
+          {ordered.map((agent, i) => {
+            const boundSkills = skillsByArchetype[agent.archetype] || [];
+            return (
             <Fragment key={agent.id}>
               <div className={"pipeline-node" + (agent.requires_human_approval ? " human" : "")}>
                 <div className="node-name">{agent.name}</div>
                 <div className="node-goal">{agent.goal}</div>
+                <div className="tag-list" style={{ marginTop: 8 }}>
+                  {boundSkills.length > 0 && (
+                    <Link to="/skills" style={{ textDecoration: "none" }}>
+                      <span className="tag" title={boundSkills.join(", ")}>
+                        <Boxes size={10} style={{ marginRight: 4, verticalAlign: -1 }} />
+                        {boundSkills.length} skill{boundSkills.length > 1 ? "s" : ""}
+                      </span>
+                    </Link>
+                  )}
+                  <span
+                    className="tag"
+                    style={{ cursor: "pointer" }}
+                    onClick={() => setStateGraphView({ mode: "agent", agentId: agent.id })}
+                  >
+                    <Waypoints size={10} style={{ marginRight: 4, verticalAlign: -1 }} />
+                    State graph
+                  </span>
+                </div>
               </div>
               {i < ordered.length - 1 && (
                 <div className="pipeline-arrow">
@@ -154,7 +197,8 @@ export default function WorkforceStudio() {
                 </div>
               )}
             </Fragment>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -230,6 +274,14 @@ export default function WorkforceStudio() {
           {error}
         </div>
       )}
+
+      <StateGraphModal
+        open={!!stateGraphView}
+        onClose={() => setStateGraphView(null)}
+        mode={stateGraphView?.mode === "agent" ? "agent" : "workforce"}
+        teamId={team.id}
+        agentId={stateGraphView?.agentId}
+      />
     </div>
   );
 }

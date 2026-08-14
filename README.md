@@ -37,11 +37,15 @@ auth is JWT + stdlib password hashing (no vendor auth service), and persistence 
 ## Repository layout
 
 ```
-backend/         FastAPI + LangGraph + SQLite service (Python, venv)
-frontend/        React + Vite operator console (Node)
-landing-page/    React + Vite marketing site (Node)
-docker-compose.yml, */Dockerfile   Containerized deployment for all three
+agents/                       Built-in agentskills.io skill packages, one per archetype (see docs/AGENTS.md)
+backend/                      FastAPI + LangGraph + SQLite service (Python, venv)
+frontend/                     React + Vite operator console (Node)
+docs/                         Architecture notes and supplementary documentation
+miscellaneous/landing-page/   React + Vite marketing site (Node) -- not part of the core product
+docker-compose.yml, */Dockerfile   Containerized deployment for backend/frontend/landing-page
 ```
+
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for a tour of the backend's `services/` layer.
 
 ## Backend
 
@@ -149,7 +153,7 @@ below).
 React + Vite, same stack as the operator console:
 
 ```bash
-cd landing-page
+cd miscellaneous/landing-page
 npm install
 npm run dev      # http://localhost:5500
 ```
@@ -164,7 +168,9 @@ Backend on `:8000`, operator console on `:8080` (nginx, proxies `/api` to backen
 page on `:8081`. Backend data (including the SQLite file) persists in a named volume
 (`oorigoo-data`). Written and reviewed carefully, but **not yet verified with a live
 `docker build`** in this environment — check `backend/Dockerfile`, `frontend/Dockerfile`,
-`landing-page/Dockerfile` before trusting it blindly in production.
+`miscellaneous/landing-page/Dockerfile` before trusting it blindly in production. Note the
+backend service now builds from the repo root (`context: .` in `docker-compose.yml`), not
+`./backend`, so it can also copy in `agents/` — see `backend/Dockerfile`.
 
 ## Security
 

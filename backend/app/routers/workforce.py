@@ -1,17 +1,20 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from dataclasses import asdict
 
-from app.core.auth import get_current_user
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, Field
+
+from app.core.auth import CurrentUser, get_current_user
 from app.core.schemas import BusinessRoleSchema, IntegrationConfig, WorkforceTeam
-from app.services import workforce_generator
+from app.services import iac_generator, langgraph_code_generator, team_budget, workforce_generator
 
 router = APIRouter(prefix="/api/workforce", tags=["workforce"], dependencies=[Depends(get_current_user)])
 
 
 @router.post("/generate", response_model=WorkforceTeam)
-async def generate_workforce(role: BusinessRoleSchema) -> WorkforceTeam:
-    return workforce_generator.generate_workforce(role)
+async def generate_workforce(role: BusinessRoleSchema, risk_gated_approval: bool = False) -> WorkforceTeam:
+    return workforce_generator.generate_workforce(role, risk_gated_approval=risk_gated_approval)
 
 
 @router.get("", response_model=list[WorkforceTeam])
@@ -45,3 +48,71 @@ async def remove_integration(team_id: str, integration_id: str) -> WorkforceTeam
     team.integrations = [i for i in team.integrations if i.id != integration_id]
     workforce_generator.persist_team(team)
     return team
+
+
+@router.post("/{team_id}/approve", response_model=WorkforceTeam)
+async def approve_architecture(team_id: str, user: CurrentUser = Depends(get_current_user)) -> WorkforceTeam:
+    """The architecture review gate: a freshly generated workforce starts
+    PENDING_APPROVAL and cannot be run (see /api/workflows/start) until a
+    human explicitly approves the proposed agent roster here."""
+    team = workforce_generator.approve_architecture(team_id, approved_by=user.full_name)
+    if not team:
+        raise HTTPException(status_code=404, detail="Workforce team not found")
+    return team
+
+
+@router.get("/{team_id}/langgraph-code")
+async def get_langgraph_code(team_id: str) -> Response:
+    """Standalone, runnable LangGraph Python source for this team's
+    approved pipeline -- real langgraph.graph.StateGraph code, not a
+    description of it. Requires architecture_status=APPROVED, the same
+    gate that unlocks starting a live run."""
+    team = workforce_generator.get_team(team_id)
+    if not team:
+        raise HTTPException(status_code=404, detail="Workforce team not found")
+    if team.architecture_status.value != "approved":
+        raise HTTPException(status_code=409, detail="Approve the workforce architecture before exporting its code")
+
+    code = langgraph_code_generator.generate_code(team, filename=f"{team.id}_workflow.py")
+    return Response(
+        content=code, media_type="text/x-python",
+        headers={"Content-Disposition": f'attachment; filename="{team.id}_workflow.py"'},
+    )
+
+
+@router.get("/{team_id}/budget")
+async def get_budget(team_id: str) -> team_budget.TeamBudget:
+    return team_budget.get_budget(team_id)
+
+
+class SetBudgetRequest(BaseModel):
+    # ge=0, not gt=0: setting the cap to exactly $0 is a legitimate way for
+    # an admin to immediately freeze a team's spend, not an invalid input.
+    monthly_budget_usd: float = Field(ge=0)
+
+
+@router.post("/{team_id}/budget")
+async def set_budget(team_id: str, body: SetBudgetRequest) -> team_budget.TeamBudget:
+    """Hard per-team monthly spend cap: once current_spend_usd reaches
+    this, workflow_engine refuses to run further non-human-review steps
+    for this team's runs until an admin raises the cap here."""
+    return team_budget.set_monthly_budget(team_id, body.monthly_budget_usd)
+
+
+@router.get("/{team_id}/iac")
+async def get_iac(team_id: str) -> dict:
+    """Structured IaC (storage + security group + IAM role) for this
+    team's minimal execution environment, plus the symbolic security
+    checker's findings and a valid resource-creation order."""
+    team = workforce_generator.get_team(team_id)
+    if not team:
+        raise HTTPException(status_code=404, detail="Workforce team not found")
+
+    resources, was_unchanged = iac_generator.generate_iac_idempotent(team)
+    order = iac_generator.resolve_creation_order(resources)
+    return {
+        "resources": [asdict(r) for r in resources],
+        "security_findings": iac_generator.check_security(resources),
+        "creation_order": order,
+        "unchanged_since_last_generation": was_unchanged,
+    }

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.core.auth import CurrentUser, get_current_user
 from app.core.schemas import AuditLogEntry, GovernanceDecision, GovernanceRequest, WorkflowRun
-from app.services import governance, learning, workflow_engine, workforce_generator
+from app.services import governance, learning, team_budget, workflow_engine, workforce_generator
 
 logger = logging.getLogger("oorigoo.governance")
 
@@ -45,6 +45,18 @@ async def audit_for_run(run_id: str) -> list[AuditLogEntry]:
     return governance.audit_log_for(run_id)
 
 
+@router.get("/audit-search", response_model=list[AuditLogEntry])
+async def audit_search(q: str) -> list[AuditLogEntry]:
+    return governance.search_audit_log(q)
+
+
+@router.get("/audit-verify")
+async def audit_verify() -> dict:
+    """Walks the hash-chained audit log and reports whether it's internally
+    consistent, and if not, the id of the first entry where it breaks."""
+    return governance.verify_audit_chain()
+
+
 @router.post("/{request_id}/decide", response_model=DecisionResponse)
 async def decide(
     request_id: str, body: DecisionRequest, user: CurrentUser = Depends(get_current_user)
@@ -79,5 +91,12 @@ async def decide(
                 corrected=body.modified_output,
             )
 
-    run = await workflow_engine.resume_after_decision(req.run_id, body.decision, body.modified_output)
+    try:
+        run = await workflow_engine.resume_after_decision(req.run_id, body.decision, body.modified_output)
+    except team_budget.BudgetExceededError as exc:
+        raise HTTPException(
+            status_code=402,
+            detail=f"Team budget exceeded: ${exc.current_spend_usd:.2f} of ${exc.monthly_budget_usd:.2f}. "
+            "Raise the cap (POST /api/workforce/{team_id}/budget) to resume.",
+        )
     return DecisionResponse(request=updated_req, run=run)

@@ -24,6 +24,22 @@ STATE_DIR = DATA_DIR / "state"
 for d in (DATA_DIR, VECTOR_DIR, UPLOAD_DIR, STATE_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
+# Built-in agent skills (agentskills.io format, one SKILL.md per Oorigoo
+# archetype -- see app.services.skill_engine.load_builtin_skills()). Repo
+# layout keeps `agents/` as a sibling of `backend/` (BASE_DIR.parent); the
+# Docker image instead copies it in as a sibling of `app/` inside the
+# backend build context (BASE_DIR itself) -- try both, and simply skip
+# built-in loading if neither exists rather than failing startup over it.
+_agents_dir_override = os.getenv("OORIGOO_AGENTS_DIR")
+if _agents_dir_override:
+    AGENTS_DIR: Path | None = Path(_agents_dir_override)
+elif (BASE_DIR.parent / "agents").is_dir():
+    AGENTS_DIR = BASE_DIR.parent / "agents"
+elif (BASE_DIR / "agents").is_dir():
+    AGENTS_DIR = BASE_DIR / "agents"
+else:
+    AGENTS_DIR = None
+
 # LLM provider: "heuristic" (default, 100% free/offline, no API key, no license issues),
 # "ollama" (local open-source models via https://ollama.com), "openai", "anthropic",
 # or "openrouter" (200+ models via a single OpenAI-compatible endpoint).
@@ -35,10 +51,16 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 
 # OpenRouter — drop-in OpenAI-compatible gateway to 200+ models.
-# Set OORIGOO_LLM_PROVIDER=openrouter to activate.
+# Set OORIGOO_LLM_PROVIDER=openrouter (and OPENROUTER_API_KEY) to activate.
+# Default model for both cost tiers is Gemini 3.7 Flash per operator choice
+# -- app.services.model_router's cheap/premium split still applies to
+# openai/anthropic (where a real cheap-vs-frontier price gap exists), but
+# for openrouter both tiers resolve to the same model here rather than
+# silently substituting a different vendor's model for "cheap" calls.
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
-OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-4o-mini")
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "google/gemini-3.7-flash")
+OPENROUTER_CHEAP_MODEL = os.getenv("OPENROUTER_CHEAP_MODEL", "google/gemini-3.7-flash")
 
 # Optional: only used by the "email" ecosystem integration. If SMTP_HOST is
 # unset, email integrations record a simulated send instead of erroring.
@@ -52,6 +74,14 @@ CORS_ORIGINS = os.getenv("OORIGOO_CORS_ORIGINS", "http://localhost:5173,http://1
 
 # Approximate fully-loaded hourly cost of a knowledge worker, used for ROI estimates shown in the UI.
 DEFAULT_HOURLY_COST_USD = float(os.getenv("OORIGOO_HOURLY_COST_USD", "45"))
+
+# "Workslop" rework cost avoided per governance-intercepted low-quality output
+# (see app.services.metrics). Defaults follow the commonly-cited HBR/BetterUp
+# figure (~1.93 hours of colleague rework per incident, at DEFAULT_HOURLY_COST_USD)
+# -- an external benchmark assumption, like DEFAULT_HOURLY_COST_USD above, not
+# something Oorigoo measures about your organization. Override if you have your
+# own figure.
+WORKSLOP_REWORK_HOURS = float(os.getenv("OORIGOO_WORKSLOP_REWORK_HOURS", "1.93"))
 
 MAX_UPLOAD_BYTES = int(os.getenv("OORIGOO_MAX_UPLOAD_MB", "15")) * 1024 * 1024
 ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}

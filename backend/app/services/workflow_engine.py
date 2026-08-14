@@ -8,11 +8,14 @@ then the graph resumes from its persisted checkpoint.
 """
 from __future__ import annotations
 
-from typing import Any, TypedDict
+import asyncio
+from typing import TypedDict
 
-from langgraph.checkpoint.memory import MemorySaver
+import aiosqlite
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
 
+from app.core import config
 from app.core import db as _db
 from app.core.sanitize import sanitize_text, wrap_as_context
 from app.core.utils import now_iso as _now
@@ -25,8 +28,10 @@ from app.core.schemas import (
     WorkflowRun,
     WorkforceTeam,
 )
-from app.services import governance, integrations, learning, memory_store, workforce_generator
-from app.services.llm_provider import get_provider
+from app.services import agent_harness, agent_tools, cost_ledger, governance, integrations, learning, memory_store
+from app.services import output_verifier, permissions, skill_engine, team_budget, tracing, workforce_generator
+from app.services.content_cache import ContentAddressedCache
+from app.services.llm_provider import get_provider_chain
 from app.services.ws_manager import manager
 
 
@@ -36,8 +41,39 @@ class GraphState(TypedDict):
     context: str
 
 
-_provider = get_provider()
-_checkpointer = MemorySaver()
+_provider = get_provider_chain()
+
+# AsyncSqliteSaver instead of MemorySaver: checkpoints now survive a process
+# restart. It can't be constructed at plain module-import time -- it binds
+# internal asyncio primitives (a Lock) to whichever event loop is running
+# at construction, and no loop exists yet at import time -- so it's built
+# lazily, on first use, by _get_checkpointer() below.
+_checkpoint_path = str(config.DATA_DIR / "checkpoints.db")
+_checkpointer: AsyncSqliteSaver | None = None
+_checkpointer_loop: asyncio.AbstractEventLoop | None = None
+
+
+async def _get_checkpointer() -> AsyncSqliteSaver:
+    """Rebuilds the checkpointer if the running event loop has changed
+    since it was last built. In production there is exactly one loop for
+    the process's lifetime, so this only ever runs once; it also makes the
+    module correct under test runners that give each test its own loop,
+    where a loop-bound singleton would otherwise fail with "bound to a
+    different event loop" on the second test.
+    """
+    global _checkpointer, _checkpointer_loop
+    current_loop = asyncio.get_running_loop()
+    if _checkpointer is None or _checkpointer_loop is not current_loop:
+        conn = await aiosqlite.connect(_checkpoint_path)
+        _checkpointer = AsyncSqliteSaver(conn)
+        await _checkpointer.setup()
+        _checkpointer_loop = current_loop
+    return _checkpointer
+
+# Content-addressed cache: an agent step with the exact same archetype +
+# prompt + retrieved context as one already executed returns instantly
+# instead of re-invoking the LLM provider.
+_response_cache = ContentAddressedCache(max_size=512)
 
 _DOC_TABLE = "workflow_runs"
 
@@ -48,8 +84,10 @@ _runs: dict[str, WorkflowRun] = {}
 # keeps using the team as it was when the run started even if the source
 # team is edited later, and it avoids a DB round-trip per agent step.
 _teams: dict[str, WorkforceTeam] = {}
-_compiled: dict[str, Any] = {}
-_configs: dict[str, dict] = {}
+
+
+def _thread_config(run_id: str) -> dict:
+    return {"configurable": {"thread_id": run_id}}
 
 
 def _load_runs() -> None:
@@ -62,37 +100,41 @@ def _load_runs() -> None:
         team = workforce_generator.get_team(run.team_id)
         if team:
             _teams[run.id] = team
-        # No entry in _compiled/_configs -- the LangGraph checkpoint itself lived only in
-        # process memory, so a run that was mid-flight at shutdown can't be resumed.
-        # Settle it into a terminal state now rather than leaving it stuck forever as
-        # "awaiting approval" with no way to ever approve it.
-        if run.status in (RunStatus.RUNNING, RunStatus.PAUSED_FOR_APPROVAL):
+
+        if run.status not in (RunStatus.RUNNING, RunStatus.PAUSED_FOR_APPROVAL):
+            continue
+
+        if team is None:
+            # The source workforce team was deleted -- there's genuinely
+            # nothing to resume into, so this one has to terminate.
             run.status = RunStatus.ERROR
-            run.final_report = (
-                "Workflow interrupted by a server restart before it could complete. "
-                "This run cannot be resumed -- start a new one."
-            )
+            run.final_report = "Workflow interrupted: its source workforce team no longer exists."
             run.updated_at = _now()
             for step in run.steps:
                 if step.status in (StepStatus.RUNNING, StepStatus.AWAITING_APPROVAL, StepStatus.PENDING):
                     step.status = StepStatus.ERROR
             _persist_run(run)
-
             for pending_req in governance.list_pending():
                 if pending_req.run_id == run.id:
                     governance.decide(
-                        pending_req.id,
-                        GovernanceDecision.REJECT,
-                        reviewer="system",
-                        notes="Auto-resolved: orphaned by a server restart before it could be reviewed.",
+                        pending_req.id, GovernanceDecision.REJECT, reviewer="system",
+                        notes="Auto-resolved: source workforce team no longer exists.",
                     )
+            continue
+
+        # AsyncSqliteSaver persists the LangGraph checkpoint itself (not just
+        # the WorkflowRun's own status/steps), so a run that was running or
+        # paused-for-approval at shutdown can pick back up from exactly
+        # where it left off: as long as _teams[run.id] is populated (just
+        # above), resume_after_decision()/resume_running_run() can rebuild
+        # its graph on demand and reattach it to the checkpoint under the
+        # same thread_id (== run_id). Nothing further to do here -- there's
+        # deliberately no compiled-graph cache to warm (see _build_graph's
+        # docstring for why caching one was actually a bug).
 
 
 def _persist_run(run: WorkflowRun) -> None:
     _db.doc_upsert(_DOC_TABLE, run.id, run.model_dump(), created_at=run.created_at)
-
-
-_load_runs()
 
 
 def get_run(run_id: str) -> WorkflowRun | None:
@@ -104,14 +146,32 @@ def list_runs() -> list[WorkflowRun]:
 
 
 def is_resumable(run_id: str) -> bool:
-    return run_id in _compiled
+    """True if enough state is known to rebuild this run's graph on demand
+    (source team known, run not already terminal) -- not whether a compiled
+    graph happens to be cached, since none is cached across calls."""
+    run = _runs.get(run_id)
+    return run_id in _teams and run is not None and run.status in (
+        RunStatus.RUNNING, RunStatus.PAUSED_FOR_APPROVAL
+    )
 
 
 def _step_for(run: WorkflowRun, agent_id: str) -> StepResult:
     return next(s for s in run.steps if s.agent_id == agent_id)
 
 
-def _make_node(agent: AgentDefinition, collection_name: str, run_id: str, industry: str):
+# Loop engineering: a bounded self-correction loop. An unacceptable output
+# (per app.services.output_verifier -- empty, too short, unresolved
+# placeholders, or broken code/JSON) triggers at most this many
+# re-attempts, each with an explicit note about what was wrong. Three
+# independent, explicit stop conditions -- verified output, a stuck/
+# identical retry (retrying clearly isn't helping), or the iteration cap
+# -- so this always terminates instead of an open-ended "keep trying" loop.
+_MAX_SELF_CORRECTION_ITERATIONS = 2
+
+
+def _make_node(agent: AgentDefinition, collection_name: str, run_id: str, industry: str, team_id: str):
+    harness = agent_harness.build_harness(agent.id, agent.archetype, collection_name)
+
     async def node(state: GraphState) -> GraphState:
         run = _runs[run_id]
         step = _step_for(run, agent.id)
@@ -120,30 +180,134 @@ def _make_node(agent: AgentDefinition, collection_name: str, run_id: str, indust
         await manager.broadcast(
             run_id, {"type": "step_started", "agent_id": agent.id, "agent_name": agent.name}
         )
+        span = tracing.start_span(run_id, agent.order, agent.id, agent.name, input_text=agent.goal)
 
-        if agent.archetype.value == "human_review":
-            output = state["outputs"].get("_latest", "")
+        try:
+            if agent.archetype.value == "human_review":
+                output = state["outputs"].get("_latest", "")
+            else:
+                if team_budget.is_exceeded(team_id):
+                    budget = team_budget.get_budget(team_id)
+                    step.status = StepStatus.ERROR
+                    run.status = RunStatus.ERROR
+                    run.final_report = (
+                        f"Run halted: team budget exceeded (${budget.current_spend_usd:.2f} of "
+                        f"${budget.monthly_budget_usd:.2f} monthly cap). Raise the cap "
+                        "(team_budget.set_monthly_budget) to resume."
+                    )
+                    run.updated_at = _now()
+                    _persist_run(run)
+                    raise team_budget.BudgetExceededError(
+                        team_id, budget.current_spend_usd, budget.monthly_budget_usd
+                    )
+
+                # Context engineering: fetch more candidates than we intend to
+                # use, then 0/1-knapsack-pack the ones that fit the harness's
+                # token budget by actual relevance rank, instead of a flat
+                # "first N" cutoff that ignores how expensive each chunk is.
+                retrieved = memory_store.query(collection_name, agent.goal, n_results=6)
+                knapsack_items = [
+                    (str(i), cost_ledger.count_tokens(chunk), float(len(retrieved) - i))
+                    for i, chunk in enumerate(retrieved)
+                ]
+                token_budget = harness.max_context_chars // 4  # ~chars-per-token rule of thumb
+                selected = set(cost_ledger.knapsack_select(knapsack_items, budget=token_budget))
+                context = "\n".join(chunk for i, chunk in enumerate(retrieved) if str(i) in selected)
+                context = context or state["context"]
+
+                # Uploaded documents and stored memory are untrusted input from the
+                # LLM's perspective -- sanitize before it ever reaches a prompt.
+                context = sanitize_text(harness.clamp_context(context), max_len=harness.max_context_chars)
+
+                # Tool design: archetypes whose harness grants impact_analysis
+                # get a real graph-derived signal folded into their context --
+                # gated by the same permission boundary the harness defines,
+                # validated/timeboxed by the tool registry, never able to
+                # crash this node even if the graph lookup fails.
+                if harness.can_use_tool("impact_analysis") and run.team_id:
+                    team = _teams.get(run_id)
+                    rules = team.source_role.business_rules if team else []
+                    if rules:
+                        result = agent_tools.registry.call(
+                            "impact_analysis", {"label": rules[0], "kind": "rule"}, harness
+                        )
+                        if result.ok and result.output:
+                            context += f"\n\nImpact analysis: {len(result.output)} related node(s) depend on '{rules[0][:80]}'."
+
+                # Agent Skills (agentskills.io progressive disclosure): match
+                # this task against registered skill *descriptions* only --
+                # the full SKILL.md body stays unloaded for every skill that
+                # doesn't activate -- and fold the body of whatever does
+                # activate into context, capped so one skill can't crowd out
+                # everything else in the prompt.
+                for activation in skill_engine.activate_skills_for_task(agent.archetype.value, agent.goal, context):
+                    skill_body = skill_engine.skill_body_for_prompt(activation.skill_id)
+                    if skill_body:
+                        context += f"\n\nSkill '{activation.skill_name}':\n{skill_body[:1500]}"
+
+                past_corrections = learning.corrections_for(agent.archetype.value, industry, context=context)
+                if past_corrections:
+                    # Front-loaded: even the crude heuristic provider (which just takes the
+                    # first few sentences of context) will surface these; a real LLM would
+                    # weigh them regardless of position, but leading with them is still best practice.
+                    # corrections_for() results are already sanitized at write time (see
+                    # learning.record_correction), so no second pass needed here. Prefer the
+                    # distilled guideline (an explicit "do this instead" rule extracted via
+                    # diff) over the raw corrected_output -- a direct instruction is more
+                    # actionable than a whole paragraph the agent has to infer a pattern from.
+                    examples = "\n".join(
+                        f"- {c.trigger_rule}: {c.guideline}" if c.guideline else f"- A past output was corrected to: {c.corrected_output[:200]}"
+                        for c in past_corrections
+                    )
+                    context = f"Apply lessons from past human corrections:\n{examples}\n\n{context}"
+
+                base_prompt = f"[{agent.name}] Goal: {agent.goal}\nInstructions: {agent.instructions}"
+
+                iteration = 0
+                retry_note = ""
+                previous_output: str | None = None
+                verification = None
+                while True:
+                    prompt = f"{base_prompt}\n\n{retry_note}" if retry_note else base_prompt
+                    cache_key = _response_cache.key_for(agent.archetype.value, prompt, context)
+                    cached = _response_cache.get(cache_key)
+                    if cached is not None:
+                        output = cached
+                    else:
+                        output = _provider.complete(
+                            prompt, wrap_as_context(context), run_id=run_id, agent_id=agent.id, team_id=team_id,
+                        )
+                        _response_cache.put(cache_key, output)
+
+                    verification = output_verifier.verify(output, agent.archetype.value)
+                    # Stuck-loop guard: if a retry produced the exact same text as the
+                    # previous attempt, another retry won't help either -- stop now
+                    # instead of burning the remaining iteration budget pointlessly.
+                    stuck = previous_output is not None and output.strip() == previous_output.strip()
+                    if verification.is_valid or stuck or iteration >= _MAX_SELF_CORRECTION_ITERATIONS:
+                        break
+                    previous_output = output
+                    iteration += 1
+                    retry_note = (
+                        f"Your previous attempt was rejected (retry {iteration}/{_MAX_SELF_CORRECTION_ITERATIONS}): "
+                        f"{'; '.join(verification.issues) or 'output did not pass verification'}. "
+                        "Provide a corrected response covering the goal and instructions above."
+                    )
+
+                if verification is not None:
+                    # Record only the loop's *final* outcome (not every
+                    # intermediate retry attempt) -- this is what makes
+                    # "verification pass rate" (app.services.metrics) a
+                    # meaningful per-step figure rather than double-counting
+                    # retries.
+                    output_verifier.record(verification)
+
+                output = harness.clamp_output(output)
+        except Exception as exc:
+            tracing.finish_span(span, status="error", error=str(exc))
+            raise
         else:
-            retrieved = memory_store.query(collection_name, agent.goal, n_results=3)
-            context = "\n".join(retrieved) or state["context"]
-            # Uploaded documents and stored memory are untrusted input from the
-            # LLM's perspective -- sanitize before it ever reaches a prompt.
-            context = sanitize_text(context, max_len=4000)
-
-            past_corrections = learning.corrections_for(agent.archetype.value, industry)
-            if past_corrections:
-                # Front-loaded: even the crude heuristic provider (which just takes the
-                # first few sentences of context) will surface these; a real LLM would
-                # weigh them regardless of position, but leading with them is still best practice.
-                # corrections_for() results are already sanitized at write time (see
-                # learning.record_correction), so no second pass needed here.
-                examples = "\n".join(
-                    f"- A past output was corrected to: {c.corrected_output[:200]}" for c in past_corrections
-                )
-                context = f"Apply lessons from past human corrections:\n{examples}\n\n{context}"
-
-            prompt = f"[{agent.name}] Goal: {agent.goal}\nInstructions: {agent.instructions}"
-            output = _provider.complete(prompt, wrap_as_context(context))
+            tracing.finish_span(span, status="complete", output_text=output)
 
         step.output = output
         step.status = StepStatus.COMPLETE
@@ -159,13 +323,22 @@ def _make_node(agent: AgentDefinition, collection_name: str, run_id: str, indust
     return node
 
 
-def _build_graph(team: WorkforceTeam, run_id: str):
+async def _build_graph(team: WorkforceTeam, run_id: str):
+    """Rebuilt on every call rather than cached: a compiled LangGraph object
+    closes over its checkpointer, and reusing one across event loops (e.g.
+    two HTTP requests that each get their own loop, as Starlette's
+    TestClient does) crashes with "bound to a different event loop" the
+    moment the checkpointer's internal Lock is touched from the new loop.
+    Rebuilding is cheap (pure in-memory graph construction); the
+    checkpointer itself is still reused via _get_checkpointer() whenever
+    the loop hasn't changed.
+    """
     graph = StateGraph(GraphState)
     ordered = sorted(team.agents, key=lambda a: a.order)
     collection_name = f"team-{team.id}"
 
     for agent in ordered:
-        graph.add_node(agent.id, _make_node(agent, collection_name, run_id, team.source_role.industry))
+        graph.add_node(agent.id, _make_node(agent, collection_name, run_id, team.source_role.industry, team.id))
 
     graph.add_edge(START, ordered[0].id)
     for prev, nxt in zip(ordered, ordered[1:]):
@@ -173,10 +346,23 @@ def _build_graph(team: WorkforceTeam, run_id: str):
     graph.add_edge(ordered[-1].id, END)
 
     interrupt_before = [a.id for a in ordered if a.requires_human_approval]
-    return graph.compile(checkpointer=_checkpointer, interrupt_before=interrupt_before)
+    checkpointer = await _get_checkpointer()
+    return graph.compile(checkpointer=checkpointer, interrupt_before=interrupt_before)
+
+
+class ArchitectureNotApprovedError(RuntimeError):
+    """Raised by start_run() for a team still in PENDING_APPROVAL -- the
+    architecture review gate is enforced here, not just at the HTTP router,
+    so a caller can't bypass it by going straight to the service layer."""
 
 
 async def start_run(team: WorkforceTeam, seed_context: str = "") -> WorkflowRun:
+    if team.architecture_status.value != "approved":
+        raise ArchitectureNotApprovedError(
+            f"workforce '{team.id}' architecture is '{team.architecture_status.value}' -- "
+            "approve it (workforce_generator.approve_architecture) before starting a run"
+        )
+
     ordered = sorted(team.agents, key=lambda a: a.order)
     run = WorkflowRun(
         team_id=team.id,
@@ -192,10 +378,8 @@ async def start_run(team: WorkforceTeam, seed_context: str = "") -> WorkflowRun:
     if seed_context:
         memory_store.add_document(f"team-{team.id}", doc_id=f"seed-{run.id}", text=seed_context)
 
-    compiled = _build_graph(team, run.id)
-    _compiled[run.id] = compiled
-    config = {"configurable": {"thread_id": run.id}}
-    _configs[run.id] = config
+    compiled = await _build_graph(team, run.id)
+    config = _thread_config(run.id)
 
     initial_state: GraphState = {"run_id": run.id, "outputs": {}, "context": seed_context}
     await compiled.ainvoke(initial_state, config)
@@ -237,7 +421,14 @@ async def _sync_after_step(run: WorkflowRun, compiled, config) -> None:
         await manager.broadcast(run.id, {"type": "run_complete", "final_report": run.final_report})
 
         team = _teams[run.id]
-        if team.integrations:
+        # Guardrail: integrations (work leaving the platform) only fire if
+        # the run's actual final step was a Human Review that was approved
+        # or approved-with-modification -- see app.services.permissions.
+        # A run with no Human Review step at all (shouldn't happen given
+        # workforce_generator always appends one, but this is the explicit
+        # check rather than an assumption) never triggers integrations.
+        final_step = run.steps[-1] if run.steps else None
+        if team.integrations and permissions.can_trigger_integrations(final_step):
             results = integrations.execute_for_run(run, team)
             await manager.broadcast(
                 run.id,
@@ -254,8 +445,8 @@ async def resume_after_decision(
     run_id: str, decision: GovernanceDecision, modified_output: str | None
 ) -> WorkflowRun:
     run = _runs[run_id]
-    compiled = _compiled[run_id]
-    config = _configs[run_id]
+    compiled = await _build_graph(_teams[run_id], run_id)
+    config = _thread_config(run_id)
 
     state = await compiled.aget_state(config)
     agent_id = state.next[0]
@@ -283,3 +474,20 @@ async def resume_after_decision(
     await compiled.ainvoke(None, config)
     await _sync_after_step(run, compiled, config)
     return run
+
+
+async def resume_running_run(run_id: str) -> WorkflowRun:
+    """Continues a run left with status RUNNING by a previous process
+    (crashed mid-step rather than paused at a human-review checkpoint) --
+    there's no pending governance decision to wait on, so this just
+    re-invokes a freshly rebuilt graph against its persisted checkpoint,
+    which LangGraph resumes from the last completed step."""
+    run = _runs[run_id]
+    compiled = await _build_graph(_teams[run_id], run_id)
+    config = _thread_config(run_id)
+    await compiled.ainvoke(None, config)
+    await _sync_after_step(run, compiled, config)
+    return run
+
+
+_load_runs()

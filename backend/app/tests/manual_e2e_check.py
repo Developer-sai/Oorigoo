@@ -11,7 +11,7 @@ import asyncio
 
 from app.core.schemas import GovernanceDecision
 from app.scenarios.quality_analyst import DEMO_DOCUMENT, DEMO_FILENAME
-from app.services import bi_engine, governance, workflow_engine, workforce_generator
+from app.services import bi_engine, governance, langgraph_code_generator, workflow_engine, workforce_generator
 
 
 async def main() -> None:
@@ -21,11 +21,19 @@ async def main() -> None:
     assert role.responsibilities, "expected responsibilities to be extracted"
 
     team = workforce_generator.generate_workforce(role)
-    print("\nWorkforce:", team.name)
+    print("\nWorkforce:", team.name, "| architecture_status:", team.architecture_status.value)
+    print("Role research brief:", team.role_research_summary[:200])
     for agent in sorted(team.agents, key=lambda a: a.order):
         print(f"  [{agent.order}] {agent.name} ({agent.archetype.value}) approval={agent.requires_human_approval}")
+        print(f"      rationale: {agent.rationale}")
     print(f"Estimated savings: {team.estimated_hours_saved_per_week}h/week, ${team.estimated_cost_saved_per_month_usd}/mo")
     assert any(a.requires_human_approval for a in team.agents), "expected a human-review checkpoint"
+
+    team = workforce_generator.approve_architecture(team.id, approved_by="e2e-script")
+    print("Architecture approved by:", team.approved_by, "at", team.approved_at)
+
+    code = langgraph_code_generator.generate_code(team)
+    print(f"\nGenerated standalone LangGraph code: {len(code)} chars, {code.count(chr(10))} lines")
 
     run = await workflow_engine.start_run(team, seed_context=role.raw_text_excerpt)
     print("\nRun status after start:", run.status.value)

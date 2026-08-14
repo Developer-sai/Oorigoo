@@ -1,6 +1,11 @@
 services:
   backend:
-    build: ./backend
+    build:
+      # Repo-root context (not ./backend) so the Dockerfile can also COPY in
+      # ../agents -- the built-in agentskills.io skill packages -- which
+      # live as a sibling of backend/, not inside it. See backend/Dockerfile.
+      context: .
+      dockerfile: backend/Dockerfile
     ports:
       - "8000:8000"
     volumes:
@@ -19,7 +24,7 @@ services:
     restart: unless-stopped
 
   landing-page:
-    build: ./landing-page
+    build: ./miscellaneous/landing-page
     ports:
       - "8081:80"
     restart: unless-stopped
