@@ -102,10 +102,16 @@ export const api = {
   },
   loadDemoDocument: () => request("/documents/demo", { method: "POST" }),
 
-  generateWorkforce: (role) =>
-    request("/workforce/generate", { method: "POST", body: JSON.stringify(role) }),
+  generateWorkforce: (role, { riskGatedApproval, consultationSessionId } = {}) => {
+    const qs = new URLSearchParams();
+    if (riskGatedApproval) qs.set("risk_gated_approval", "true");
+    if (consultationSessionId) qs.set("consultation_session_id", consultationSessionId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request(`/workforce/generate${suffix}`, { method: "POST", body: JSON.stringify(role) });
+  },
   listWorkforces: () => request("/workforce"),
   getWorkforce: (id) => request(`/workforce/${id}`),
+  getWorkforceReadiness: (id) => request(`/workforce/${id}/readiness`),
 
   addIntegration: (teamId, body) =>
     request(`/workforce/${teamId}/integrations`, { method: "POST", body: JSON.stringify(body) }),
@@ -161,6 +167,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ entity_type: entityType, entity_id: entityId, input_payload: inputPayload || null }),
     }),
+
+  startConsultation: (role) => request("/consultation/start", { method: "POST", body: JSON.stringify(role) }),
+  getConsultation: (sessionId) => request(`/consultation/${sessionId}`),
+  sendConsultationMessage: (sessionId, message) =>
+    request(`/consultation/${sessionId}/message`, { method: "POST", body: JSON.stringify({ message }) }),
+  resolveConsultation: (sessionId) => request(`/consultation/${sessionId}/resolve`, { method: "POST" }),
 };
 
 export function openWorkflowSocket(runId, onEvent) {

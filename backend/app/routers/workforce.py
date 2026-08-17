@@ -6,15 +6,34 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from app.core.auth import CurrentUser, get_current_user
-from app.core.schemas import BusinessRoleSchema, IntegrationConfig, WorkforceTeam
-from app.services import iac_generator, langgraph_code_generator, team_budget, workforce_generator
+from app.core.schemas import BusinessRoleSchema, IntegrationConfig, WorkforceReadinessScore, WorkforceTeam
+from app.services import consultation, iac_generator, langgraph_code_generator, readiness_scorer, team_budget, workforce_generator
 
 router = APIRouter(prefix="/api/workforce", tags=["workforce"], dependencies=[Depends(get_current_user)])
 
 
 @router.post("/generate", response_model=WorkforceTeam)
-async def generate_workforce(role: BusinessRoleSchema, risk_gated_approval: bool = False) -> WorkforceTeam:
-    return workforce_generator.generate_workforce(role, risk_gated_approval=risk_gated_approval)
+async def generate_workforce(
+    role: BusinessRoleSchema, risk_gated_approval: bool = False, consultation_session_id: str | None = None,
+) -> WorkforceTeam:
+    """`consultation_session_id` is optional: if the human held a
+    pre-decision consultation (see app.services.consultation) about this
+    role's roster before generating, its resolved preferences (forced
+    archetype include/exclude, risk gating) are applied here. Omitting it
+    generates exactly as before -- the consultation step is opt-in, not a
+    required detour."""
+    forced_include = forced_exclude = None
+    if consultation_session_id:
+        session = consultation.get_session(consultation_session_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="Consultation session not found")
+        forced_include = session.preferences.forced_include
+        forced_exclude = session.preferences.forced_exclude
+        risk_gated_approval = risk_gated_approval or session.preferences.risk_gated_approval
+
+    return workforce_generator.generate_workforce(
+        role, risk_gated_approval=risk_gated_approval, forced_include=forced_include, forced_exclude=forced_exclude,
+    )
 
 
 @router.get("", response_model=list[WorkforceTeam])
@@ -97,6 +116,17 @@ async def set_budget(team_id: str, body: SetBudgetRequest) -> team_budget.TeamBu
     this, workflow_engine refuses to run further non-human-review steps
     for this team's runs until an admin raises the cap here."""
     return team_budget.set_monthly_budget(team_id, body.monthly_budget_usd)
+
+
+@router.get("/{team_id}/readiness", response_model=WorkforceReadinessScore)
+async def get_readiness(team_id: str) -> WorkforceReadinessScore:
+    """Deterministic 0-100 deployment-readiness score (Role Fit, Security,
+    Operational, Economics) -- computed from this team's own fields, no
+    LLM call, reproducible on every request."""
+    team = workforce_generator.get_team(team_id)
+    if not team:
+        raise HTTPException(status_code=404, detail="Workforce team not found")
+    return readiness_scorer.score_workforce(team)
 
 
 @router.get("/{team_id}/iac")

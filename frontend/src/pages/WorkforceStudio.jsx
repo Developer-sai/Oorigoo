@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowRight, Boxes, Clock, DollarSign, Plug, PlayCircle, ShieldCheck, Waypoints, X } from "lucide-react";
+import { ArrowRight, Boxes, Clock, DollarSign, Gauge, Plug, PlayCircle, ShieldCheck, Waypoints, X } from "lucide-react";
 import { api } from "../api/client.js";
 import StateGraphModal from "../components/StateGraphModal.jsx";
 
@@ -22,6 +22,7 @@ export default function WorkforceStudio() {
   const [addingIntegration, setAddingIntegration] = useState(false);
   const [skillsByArchetype, setSkillsByArchetype] = useState({});
   const [stateGraphView, setStateGraphView] = useState(null); // { mode: "agent", agentId } | { mode: "pipeline" }
+  const [readiness, setReadiness] = useState(null);
 
   useEffect(() => {
     if (teamId && (!team || team.id !== teamId)) {
@@ -46,6 +47,11 @@ export default function WorkforceStudio() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!team) return;
+    api.getWorkforceReadiness(team.id).then(setReadiness).catch(() => {});
+  }, [team]);
 
   async function handleRun() {
     setStarting(true);
@@ -150,6 +156,34 @@ export default function WorkforceStudio() {
           <div className="stat-value">{ordered.filter((a) => a.requires_human_approval).length}</div>
         </div>
       </div>
+
+      {readiness && (
+        <div className="card" style={{ marginTop: 16 }}>
+          <div className="flex-between" style={{ marginBottom: 14 }}>
+            <div className="section-label" style={{ marginBottom: 0 }}>
+              <Gauge size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
+              Deployment Readiness
+            </div>
+            <div className="flex-gap">
+              <span className="stat-value" style={{ fontSize: 18 }}>{readiness.total}<span style={{ color: "var(--text-faint)", fontSize: 13 }}>/100</span></span>
+              <span className={"badge " + (readiness.deployment_ready ? "complete" : "pending")}>
+                {readiness.deployment_ready ? "Deployment Ready" : "Not Yet Ready"}
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-4">
+            {[readiness.role_fit, readiness.security, readiness.operational, readiness.economics].map((pillar) => (
+              <div key={pillar.label}>
+                <div className="row-sub" style={{ marginBottom: 4 }}>{pillar.label}</div>
+                <div className="row-title" style={{ fontSize: 15 }}>{pillar.score}/{pillar.max_score}</div>
+                {pillar.notes.slice(0, 2).map((n, i) => (
+                  <div key={i} className="row-sub" style={{ marginTop: 3, fontSize: 11 }}>{n}</div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="card" style={{ marginTop: 16 }}>
         <div className="flex-between" style={{ marginBottom: 16 }}>

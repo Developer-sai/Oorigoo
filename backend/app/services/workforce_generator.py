@@ -166,7 +166,11 @@ _PIPELINE_ORDER = [
 ]
 
 
-def _select_archetypes(role: BusinessRoleSchema) -> list[AgentArchetype]:
+def _select_archetypes(
+    role: BusinessRoleSchema,
+    forced_include: list[AgentArchetype] | None = None,
+    forced_exclude: list[AgentArchetype] | None = None,
+) -> list[AgentArchetype]:
     corpus = " ".join(
         role.responsibilities + [t.name for t in role.tasks] + role.kpis + role.business_rules + role.risks
     ).lower()
@@ -187,6 +191,19 @@ def _select_archetypes(role: BusinessRoleSchema) -> list[AgentArchetype]:
     selected.add(AgentArchetype.ANALYST)
     selected.add(AgentArchetype.REPORTING)
     selected.add(AgentArchetype.HUMAN_REVIEW)
+
+    # A pre-decision consultation (app.services.consultation) can force an
+    # archetype in/out of the roster explicitly -- e.g. "add compliance"
+    # for a role whose JD text happened not to trip the compliance
+    # keywords. Specialist and Human Review are never excludable: one is
+    # this workforce's only role-specific agent, the other is the one
+    # governance checkpoint that's never optional.
+    _MANDATORY = {AgentArchetype.SPECIALIST, AgentArchetype.HUMAN_REVIEW}
+    for archetype in forced_include or []:
+        selected.add(archetype)
+    for archetype in forced_exclude or []:
+        if archetype not in _MANDATORY:
+            selected.discard(archetype)
 
     return [a for a in _PIPELINE_ORDER if a in selected]
 
@@ -289,6 +306,18 @@ def _build_agent(
     )
 
 
+def preview_archetypes(
+    role: BusinessRoleSchema,
+    forced_include: list[AgentArchetype] | None = None,
+    forced_exclude: list[AgentArchetype] | None = None,
+) -> list[AgentArchetype]:
+    """Public entry point to _select_archetypes() -- lets a caller (e.g.
+    app.services.consultation, negotiating a roster before a team is ever
+    generated) preview what generate_workforce() would select for a given
+    role + preference set, without actually creating a WorkforceTeam."""
+    return _select_archetypes(role, forced_include=forced_include, forced_exclude=forced_exclude)
+
+
 def build_agent_for_archetype(
     archetype: AgentArchetype, role: BusinessRoleSchema, order: int = 0, risk_gated_approval: bool = False
 ) -> AgentDefinition:
@@ -330,8 +359,13 @@ def _generate_role_research(role: BusinessRoleSchema) -> str:
     return llm_provider.get_provider_chain().complete(prompt, context)
 
 
-def generate_workforce(role: BusinessRoleSchema, risk_gated_approval: bool = False) -> WorkforceTeam:
-    archetypes = _select_archetypes(role)
+def generate_workforce(
+    role: BusinessRoleSchema,
+    risk_gated_approval: bool = False,
+    forced_include: list[AgentArchetype] | None = None,
+    forced_exclude: list[AgentArchetype] | None = None,
+) -> WorkforceTeam:
+    archetypes = _select_archetypes(role, forced_include=forced_include, forced_exclude=forced_exclude)
     agents = [_build_agent(a, role, i, risk_gated_approval=risk_gated_approval) for i, a in enumerate(archetypes)]
     hours_saved, cost_saved = _estimate_savings(role)
 

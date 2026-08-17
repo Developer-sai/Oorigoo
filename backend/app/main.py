@@ -14,6 +14,7 @@ from app.routers import (
     auth_router,
     budget_router,
     company_router,
+    consultation_router,
     documents,
     governance_router,
     insights,
@@ -87,6 +88,7 @@ app.include_router(metrics_router.router)
 app.include_router(budget_router.router)
 app.include_router(skills_router.router)
 app.include_router(state_graph_router.router)
+app.include_router(consultation_router.router)
 
 
 @app.get("/api/health")

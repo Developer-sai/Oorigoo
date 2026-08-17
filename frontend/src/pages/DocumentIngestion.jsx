@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FileText, Plus, Sparkles, UploadCloud, X } from "lucide-react";
+import { FileText, MessagesSquare, Plus, Sparkles, UploadCloud, X } from "lucide-react";
 import { api } from "../api/client.js";
+import ConsultationChat from "../components/ConsultationChat.jsx";
 
 const SECTIONS = [
   ["responsibilities", "Responsibilities"],
@@ -19,6 +20,7 @@ export default function DocumentIngestion() {
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
+  const [consulting, setConsulting] = useState(false);
   const primaryInput = useRef(null);
   const extraInput = useRef(null);
   const navigate = useNavigate();
@@ -62,16 +64,20 @@ export default function DocumentIngestion() {
     }
   }
 
-  async function handleGenerate() {
+  async function handleGenerate(consultationSessionId) {
     setGenerating(true);
     setError("");
     try {
-      const team = await api.generateWorkforce(role);
+      const team = await api.generateWorkforce(role, { consultationSessionId });
       navigate(`/workforce/${team.id}`, { state: { team } });
     } catch (err) {
       setError(err.message);
       setGenerating(false);
     }
+  }
+
+  async function handleConsultationResolved(session) {
+    await handleGenerate(session.id);
   }
 
   return (
@@ -206,13 +212,26 @@ export default function DocumentIngestion() {
                 <button className="btn ghost" onClick={reset}>
                   Start Over
                 </button>
-                <button className="btn" onClick={handleGenerate} disabled={generating}>
+                {!consulting && (
+                  <button className="btn secondary" onClick={() => setConsulting(true)} disabled={generating}>
+                    <MessagesSquare size={14} /> Consult First
+                  </button>
+                )}
+                <button className="btn" onClick={() => handleGenerate()} disabled={generating || consulting}>
                   {generating ? <span className="spinner" /> : <Sparkles size={15} />}
                   Generate AI Workforce
                 </button>
               </div>
             </div>
           </div>
+
+          {consulting && (
+            <ConsultationChat
+              role={role}
+              onResolved={handleConsultationResolved}
+              onCancel={() => setConsulting(false)}
+            />
+          )}
 
           <div className="grid grid-2">
             {SECTIONS.map(([key, label]) => (

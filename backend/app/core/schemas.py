@@ -203,6 +203,69 @@ class ArchitectureStatus(str, Enum):
     APPROVED = "approved"
 
 
+class ConsultationRole(str, Enum):
+    """Who authored a given ConsultationMessage."""
+    USER = "user"
+    AGENT = "agent"
+
+
+class ConsultationMessage(BaseModel):
+    id: str = Field(default_factory=_id)
+    role: ConsultationRole
+    content: str
+    # Archetype directives this message applied (e.g. "add compliance"),
+    # empty for a plain question/answer turn -- shown in the UI so the
+    # human can see exactly what changed, not just read prose about it.
+    applied_directives: list[str] = Field(default_factory=list)
+    created_at: str = Field(default_factory=_now)
+
+
+class ConsultationPreferences(BaseModel):
+    """Collected, structured output of a pre-architecture consultation --
+    fed into workforce_generator.generate_workforce() so the negotiation
+    actually shapes the generated roster, not just cosmetic chat."""
+    forced_include: list[AgentArchetype] = Field(default_factory=list)
+    forced_exclude: list[AgentArchetype] = Field(default_factory=list)
+    risk_gated_approval: bool = False
+
+
+class ConsultationSession(BaseModel):
+    """A pre-decision consultation: a multi-turn chat about the proposed
+    workforce's archetype roster and risk posture, held *before*
+    generate_workforce() is ever called -- distinct from the post-hoc
+    architecture review (WorkforceTeam.architecture_status) which only
+    lets a human approve or edit a roster that already exists."""
+    id: str = Field(default_factory=_id)
+    role: BusinessRoleSchema
+    messages: list[ConsultationMessage] = Field(default_factory=list)
+    preferences: ConsultationPreferences = Field(default_factory=ConsultationPreferences)
+    resolved: bool = False
+    created_at: str = Field(default_factory=_now)
+    updated_at: str = Field(default_factory=_now)
+
+
+class ReadinessPillarScore(BaseModel):
+    label: str
+    score: float
+    max_score: float
+    notes: list[str] = Field(default_factory=list)
+
+
+class WorkforceReadinessScore(BaseModel):
+    """Deterministic (no LLM call) 0-100 deployment-readiness score for an
+    already-generated WorkforceTeam, computed purely from its own
+    structured fields -- reproducible and inspectable, not a model's
+    subjective opinion of itself."""
+    team_id: str
+    role_fit: ReadinessPillarScore
+    security: ReadinessPillarScore
+    operational: ReadinessPillarScore
+    economics: ReadinessPillarScore
+    total: float
+    deployment_ready: bool
+    computed_at: str = Field(default_factory=_now)
+
+
 class WorkforceTeam(BaseModel):
     id: str = Field(default_factory=_id)
     name: str
