@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from pydantic import BaseModel
 
 from app.core import config
 from app.core.auth import get_current_user
@@ -79,3 +80,18 @@ async def _analyze_one(file: UploadFile) -> BusinessRoleSchema:
 @router.post("/demo", response_model=BusinessRoleSchema)
 async def load_demo_document() -> BusinessRoleSchema:
     return bi_engine.analyze_document(DEMO_FILENAME, DEMO_DOCUMENT)
+
+
+class ParseTextRequest(BaseModel):
+    text: str
+    filename: str = "pasted-text.md"
+
+
+@router.post("/parse-text", response_model=BusinessRoleSchema)
+async def parse_text(body: ParseTextRequest) -> BusinessRoleSchema:
+    """Same extraction as /upload, for a JD or workflow prompt typed/pasted
+    directly rather than uploaded as a file -- the Fast Workflow Builder's
+    entry point for anyone without a document on hand."""
+    if not body.text.strip():
+        raise HTTPException(status_code=400, detail="text must not be empty")
+    return bi_engine.analyze_document(body.filename, body.text)

@@ -101,6 +101,8 @@ export const api = {
     return request("/documents/upload-many", { method: "POST", body: form });
   },
   loadDemoDocument: () => request("/documents/demo", { method: "POST" }),
+  parseJDText: (text, filename) =>
+    request("/documents/parse-text", { method: "POST", body: JSON.stringify({ text, filename: filename || "pasted-text.md" }) }),
 
   generateWorkforce: (role, { riskGatedApproval, consultationSessionId } = {}) => {
     const qs = new URLSearchParams();
@@ -112,6 +114,10 @@ export const api = {
   listWorkforces: () => request("/workforce"),
   getWorkforce: (id) => request(`/workforce/${id}`),
   getWorkforceReadiness: (id) => request(`/workforce/${id}/readiness`),
+  downloadWorkflowZip: (teamId, filename) =>
+    downloadFile(`/workforce/${teamId}/export-zip`, filename || `${teamId}_workflow_bundle.zip`),
+
+  approveArchitecture: (teamId) => request(`/workforce/${teamId}/approve`, { method: "POST" }),
 
   addIntegration: (teamId, body) =>
     request(`/workforce/${teamId}/integrations`, { method: "POST", body: JSON.stringify(body) }),

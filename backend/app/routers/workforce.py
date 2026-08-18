@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.core.auth import CurrentUser, get_current_user
 from app.core.schemas import BusinessRoleSchema, IntegrationConfig, WorkforceReadinessScore, WorkforceTeam
-from app.services import consultation, iac_generator, langgraph_code_generator, readiness_scorer, team_budget, workforce_generator
+from app.services import consultation, iac_generator, langgraph_code_generator, readiness_scorer, team_budget, workflow_zip_exporter, workforce_generator
 
 router = APIRouter(prefix="/api/workforce", tags=["workforce"], dependencies=[Depends(get_current_user)])
 
@@ -96,6 +96,26 @@ async def get_langgraph_code(team_id: str) -> Response:
     return Response(
         content=code, media_type="text/x-python",
         headers={"Content-Disposition": f'attachment; filename="{team.id}_workflow.py"'},
+    )
+
+
+@router.get("/{team_id}/export-zip")
+async def export_workflow_zip(team_id: str) -> Response:
+    """A self-contained, runnable ZIP: the standalone LangGraph code for
+    this team's approved pipeline plus a small local test server + UI to
+    actually run it. Requires architecture_status=APPROVED, the same gate
+    /langgraph-code already enforces -- exporting standalone code implies
+    the roster has been reviewed."""
+    team = workforce_generator.get_team(team_id)
+    if not team:
+        raise HTTPException(status_code=404, detail="Workforce team not found")
+    if team.architecture_status.value != "approved":
+        raise HTTPException(status_code=409, detail="Approve the workforce architecture before exporting its code")
+
+    zip_bytes = workflow_zip_exporter.build_workflow_zip(team)
+    return Response(
+        content=zip_bytes, media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{team.id}_workflow_bundle.zip"'},
     )
 
 

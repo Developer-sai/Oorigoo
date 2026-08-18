@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowRight, Boxes, Clock, DollarSign, Gauge, Plug, PlayCircle, ShieldCheck, Waypoints, X } from "lucide-react";
+import {
+  ArrowRight, Boxes, CheckCircle2, Clock, DollarSign, Download, Gauge, Plug, PlayCircle, ShieldCheck, Waypoints, X,
+} from "lucide-react";
 import { api } from "../api/client.js";
 import StateGraphModal from "../components/StateGraphModal.jsx";
 
@@ -17,6 +19,8 @@ export default function WorkforceStudio() {
   const [team, setTeam] = useState(location.state?.team || null);
   const [teams, setTeams] = useState([]);
   const [starting, setStarting] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [exportingZip, setExportingZip] = useState(false);
   const [error, setError] = useState("");
   const [newIntegration, setNewIntegration] = useState({ kind: "generic_webhook", name: "", target: "" });
   const [addingIntegration, setAddingIntegration] = useState(false);
@@ -62,6 +66,31 @@ export default function WorkforceStudio() {
     } catch (err) {
       setError(err.message);
       setStarting(false);
+    }
+  }
+
+  async function handleApprove() {
+    setApproving(true);
+    setError("");
+    try {
+      const updated = await api.approveArchitecture(team.id);
+      setTeam(updated);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setApproving(false);
+    }
+  }
+
+  async function handleExportZip() {
+    setExportingZip(true);
+    setError("");
+    try {
+      await api.downloadWorkflowZip(team.id);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setExportingZip(false);
     }
   }
 
@@ -122,6 +151,7 @@ export default function WorkforceStudio() {
   }
 
   const ordered = [...team.agents].sort((a, b) => a.order - b.order);
+  const isApproved = team.architecture_status === "approved";
 
   return (
     <div>
@@ -132,6 +162,31 @@ export default function WorkforceStudio() {
           ({team.source_role.industry}) — a supervised pipeline of {ordered.length} specialized agents.
         </p>
       </div>
+
+      {!isApproved ? (
+        <div className="card" style={{ borderColor: "var(--amber)" }}>
+          <div className="flex-between" style={{ marginBottom: team.role_research_summary ? 12 : 0, flexWrap: "wrap", gap: 10 }}>
+            <div>
+              <div className="row-title">Architecture Review Required</div>
+              <div className="row-sub">
+                Review the {ordered.length} proposed agents below, then approve to unlock running and exporting this workflow.
+              </div>
+            </div>
+            <button className="btn" onClick={handleApprove} disabled={approving}>
+              {approving ? <span className="spinner" /> : <CheckCircle2 size={15} />}
+              Approve Architecture
+            </button>
+          </div>
+          {team.role_research_summary && (
+            <div className="output-block">{team.role_research_summary}</div>
+          )}
+        </div>
+      ) : (
+        <div className="row-sub" style={{ marginBottom: 16 }}>
+          <CheckCircle2 size={12} style={{ marginRight: 4, verticalAlign: -2, color: "var(--teal)" }} />
+          Architecture approved by {team.approved_by} on {new Date(team.approved_at).toLocaleString()}
+        </div>
+      )}
 
       <div className="grid grid-3">
         <div className="card stat-card">
@@ -192,7 +247,16 @@ export default function WorkforceStudio() {
             <button className="btn ghost sm" onClick={() => setStateGraphView({ mode: "pipeline" })}>
               <Waypoints size={13} /> View State Graph
             </button>
-            <button className="btn" onClick={handleRun} disabled={starting}>
+            {isApproved && (
+              <button className="btn ghost sm" onClick={handleExportZip} disabled={exportingZip}>
+                {exportingZip ? <span className="spinner" /> : <Download size={13} />}
+                Export Runnable ZIP
+              </button>
+            )}
+            <button
+              className="btn" onClick={handleRun} disabled={starting || !isApproved}
+              title={!isApproved ? "Approve the architecture above first" : undefined}
+            >
               {starting ? <span className="spinner" /> : <PlayCircle size={15} />}
               Run Workflow
             </button>
@@ -206,6 +270,9 @@ export default function WorkforceStudio() {
               <div className={"pipeline-node" + (agent.requires_human_approval ? " human" : "")}>
                 <div className="node-name">{agent.name}</div>
                 <div className="node-goal">{agent.goal}</div>
+                {agent.rationale && (
+                  <div className="row-sub" style={{ marginTop: 6, fontSize: 11, lineHeight: 1.4 }}>{agent.rationale}</div>
+                )}
                 <div className="tag-list" style={{ marginTop: 8 }}>
                   {boundSkills.length > 0 && (
                     <Link to="/skills" style={{ textDecoration: "none" }}>

@@ -117,6 +117,7 @@ chat bolted onto an unrelated generation call. Entirely opt-in: omitting
 | `diagram_layout.py` | Sugiyama layered layout (hierarchies) + Barnes-Hut force-directed layout (general graphs), Mermaid round-trip validator. |
 | `iac_generator.py` | Structured Terraform-shaped IaC generation, symbolic security checking (port-overlap via interval tree, transitive exposure via BFS), topological dependency ordering. |
 | `langgraph_code_generator.py` | Exports an approved workforce as standalone, runnable `langgraph.graph.StateGraph` Python -- real code, not a description of it. |
+| `workflow_zip_exporter.py` | Wraps `langgraph_code_generator`'s output into a full runnable bundle: `workflow.py` (the code) + `app.py` (a small FastAPI test server) + `templates/index.html` (a self-contained test UI) + `requirements.txt`/`sample_input.json`/`README.md`. `pip install -r requirements.txt && python app.py` and it runs, zero dependency on Oorigoo itself. |
 | `constrained_decoding.py` | A hand-built DFA validating generated resource names against cloud-provider naming rules. |
 
 ## Shared algorithm primitives

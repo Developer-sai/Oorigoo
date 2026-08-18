@@ -21,6 +21,24 @@ def test_empty_upload_rejected(auth_headers):
     assert resp.status_code == 400
 
 
+def test_parse_text_endpoint_extracts_a_role_from_pasted_text(auth_headers):
+    resp = client.post(
+        "/api/documents/parse-text", headers=auth_headers,
+        json={"text": "# Backend Engineer\n## Responsibilities\n- Ship features\n", "filename": "pasted.md"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["role_title"]
+
+
+def test_parse_text_endpoint_rejects_empty_text(auth_headers):
+    resp = client.post("/api/documents/parse-text", headers=auth_headers, json={"text": "   "})
+    assert resp.status_code == 400
+
+
+def test_parse_text_endpoint_requires_auth():
+    assert client.post("/api/documents/parse-text", json={"text": "hello"}).status_code == 401
+
+
 def test_full_flow_through_the_http_api(auth_headers):
     role_resp = client.post("/api/documents/demo", headers=auth_headers)
     assert role_resp.status_code == 200

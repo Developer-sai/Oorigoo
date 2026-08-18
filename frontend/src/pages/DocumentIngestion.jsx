@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FileText, MessagesSquare, Plus, Sparkles, UploadCloud, X } from "lucide-react";
+import { ClipboardPaste, FileText, MessagesSquare, Plus, Sparkles, UploadCloud, X } from "lucide-react";
 import { api } from "../api/client.js";
 import ConsultationChat from "../components/ConsultationChat.jsx";
 
@@ -21,6 +21,8 @@ export default function DocumentIngestion() {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
   const [consulting, setConsulting] = useState(false);
+  const [pasting, setPasting] = useState(false);
+  const [pastedText, setPastedText] = useState("");
   const primaryInput = useRef(null);
   const extraInput = useRef(null);
   const navigate = useNavigate();
@@ -30,6 +32,8 @@ export default function DocumentIngestion() {
     setExtraFiles([]);
     setRole(null);
     setError("");
+    setPasting(false);
+    setPastedText("");
   }
 
   function addExtraFiles(fileList) {
@@ -43,6 +47,20 @@ export default function DocumentIngestion() {
     setError("");
     try {
       const result = await api.uploadDocuments([primaryFile, ...extraFiles]);
+      setRole(result);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handlePasteAnalyze() {
+    if (!pastedText.trim()) return;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await api.parseJDText(pastedText);
       setRole(result);
     } catch (err) {
       setError(err.message);
@@ -93,24 +111,54 @@ export default function DocumentIngestion() {
 
       {!role && (
         <div className="card">
-          {!primaryFile ? (
-            <div
-              className="dropzone"
-              onClick={() => primaryInput.current?.click()}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (e.dataTransfer.files?.[0]) setPrimaryFile(e.dataTransfer.files[0]);
-              }}
-            >
-              <UploadCloud size={28} style={{ marginBottom: 10, opacity: 0.7 }} />
-              <div style={{ fontWeight: 600, color: "var(--text)" }}>
-                Click or drag a job description here (.txt / .md / .pdf / .docx)
+          {pasting ? (
+            <>
+              <div className="flex-between" style={{ marginBottom: 10 }}>
+                <div className="section-label" style={{ marginBottom: 0 }}>Paste a JD or Workflow Description</div>
+                <button className="btn ghost" onClick={() => setPasting(false)}>
+                  <X size={14} /> Switch to Upload
+                </button>
               </div>
-              <div style={{ fontSize: 12, marginTop: 6 }}>
-                Any role — Sales, Engineering, Testing, Management, and more
+              <textarea
+                className="field"
+                rows={12}
+                placeholder="Paste a job description, SOP, or plain-text description of the workflow you want automated..."
+                value={pastedText}
+                onChange={(e) => setPastedText(e.target.value)}
+              />
+              <div className="flex-gap" style={{ marginTop: 12 }}>
+                <button className="btn" onClick={handlePasteAnalyze} disabled={loading || !pastedText.trim()}>
+                  {loading ? <span className="spinner" /> : <Sparkles size={15} />}
+                  Analyze Pasted Text
+                </button>
               </div>
-            </div>
+            </>
+          ) : !primaryFile ? (
+            <>
+              <div
+                className="dropzone"
+                onClick={() => primaryInput.current?.click()}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (e.dataTransfer.files?.[0]) setPrimaryFile(e.dataTransfer.files[0]);
+                }}
+              >
+                <UploadCloud size={28} style={{ marginBottom: 10, opacity: 0.7 }} />
+                <div style={{ fontWeight: 600, color: "var(--text)" }}>
+                  Click or drag a job description here (.txt / .md / .pdf / .docx)
+                </div>
+                <div style={{ fontSize: 12, marginTop: 6 }}>
+                  Any role — Sales, Engineering, Testing, Management, and more
+                </div>
+              </div>
+              <div className="flex-between" style={{ marginTop: 14 }}>
+                <div className="row-sub">No file on hand?</div>
+                <button className="btn ghost" onClick={() => setPasting(true)}>
+                  <ClipboardPaste size={14} /> Paste Text Instead
+                </button>
+              </div>
+            </>
           ) : (
             <>
               <div className="section-label">Job Description</div>
