@@ -37,6 +37,7 @@ DOC_TABLES = (
     "team_budgets",
     "agent_skills",
     "consultation_sessions",
+    "workflow_dsls",
 )
 
 _RELATIONAL_SCHEMA = """

@@ -181,6 +181,30 @@ export const api = {
   sendConsultationMessage: (sessionId, message) =>
     request(`/consultation/${sessionId}/message`, { method: "POST", body: JSON.stringify({ message }) }),
   resolveConsultation: (sessionId) => request(`/consultation/${sessionId}/resolve`, { method: "POST" }),
+
+  listDSLTemplates: () => request("/dsl/templates"),
+  dslDeepResearch: (roleTitle, industry, focus) =>
+    request("/dsl/deep-research", {
+      method: "POST", body: JSON.stringify({ role_title: roleTitle, industry: industry || "General", focus: focus || "" }),
+    }),
+  planWorkflowFromPrompt: (prompt, industry, useDeepResearch) =>
+    request("/dsl/plan-from-prompt", {
+      method: "POST",
+      body: JSON.stringify({ prompt, industry: industry || "General", use_deep_research: !!useDeepResearch }),
+    }),
+  listWorkflowDSLs: () => request("/dsl"),
+  getWorkflowDSL: (dslId) => request(`/dsl/${dslId}`),
+  editWorkflowDSL: (dslId, instruction) =>
+    request(`/dsl/${dslId}/edit`, { method: "POST", body: JSON.stringify({ instruction }) }),
+  validateWorkflowDSL: (dslId) => request(`/dsl/${dslId}/validate`),
+  getDSLStateGraph: (dslId) => request(`/dsl/${dslId}/state-graph`),
+  runWorkflowDSL: (dslId, seedState) =>
+    request(`/dsl/${dslId}/run`, { method: "POST", body: JSON.stringify({ seed_state: seedState || {} }) }),
+  resumeWorkflowDSL: (dslId, threadId) =>
+    request(`/dsl/${dslId}/resume`, { method: "POST", body: JSON.stringify({ thread_id: threadId }) }),
+  exportWorkflowDSLCode: (dslId, filename) => downloadFile(`/dsl/${dslId}/export-code`, filename || `${dslId}_workflow.py`),
+  exportWorkflowDSLZip: (dslId, filename) => downloadFile(`/dsl/${dslId}/export-zip`, filename || `${dslId}_workflow_bundle.zip`),
+  compileDSLToWorkforce: (dslId) => request(`/dsl/${dslId}/compile-to-workforce`, { method: "POST" }),
 };
 
 export function openWorkflowSocket(runId, onEvent) {

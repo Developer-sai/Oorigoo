@@ -1,6 +1,6 @@
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import {
-  BarChart3, Boxes, Building2, Cpu, FileStack, Gauge, GitBranch, LogOut, Network, ShieldCheck, Workflow, Waypoints,
+  BarChart3, Boxes, Building2, Cpu, FileStack, Gauge, GitBranch, LogOut, Network, ShieldCheck, Wand2, Workflow, Waypoints,
 } from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext.jsx";
 import Login from "./pages/Login.jsx";
@@ -15,11 +15,13 @@ import ROIMetrics from "./pages/ROIMetrics.jsx";
 import ModelRouter from "./pages/ModelRouter.jsx";
 import SkillsHub from "./pages/SkillsHub.jsx";
 import StateGraphStudio from "./pages/StateGraphStudio.jsx";
+import PromptToWorkflowStudio from "./pages/PromptToWorkflowStudio.jsx";
 
 const NAV_ITEMS = [
   { to: "/", label: "Dashboard", icon: Gauge, end: true },
   { to: "/company", label: "Company Hub", icon: Building2 },
   { to: "/ingest", label: "Document Ingestion", icon: FileStack },
+  { to: "/prompt-to-workflow", label: "Prompt to Workflow", icon: Wand2 },
   { to: "/workforce", label: "Workforce Studio", icon: GitBranch },
   { to: "/governance", label: "Governance Console", icon: ShieldCheck },
   { to: "/runs", label: "Execution Tracker", icon: Workflow },
@@ -77,6 +79,7 @@ function ProtectedShell() {
           <Route path="/" element={<Dashboard />} />
           <Route path="/company" element={<CompanyHub />} />
           <Route path="/ingest" element={<DocumentIngestion />} />
+          <Route path="/prompt-to-workflow" element={<PromptToWorkflowStudio />} />
           <Route path="/workforce" element={<WorkforceStudio />} />
           <Route path="/workforce/:teamId" element={<WorkforceStudio />} />
           <Route path="/governance" element={<GovernanceConsole />} />

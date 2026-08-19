@@ -9,6 +9,13 @@ import tempfile
 os.environ["OORIGOO_DATA_DIR"] = tempfile.mkdtemp(prefix="oorigoo_test_data_")
 os.environ["OORIGOO_LLM_PROVIDER"] = "heuristic"
 os.environ["OORIGOO_JWT_SECRET"] = "test-secret-not-for-production"
+# RateLimitMiddleware's in-memory hit counter is shared across the whole
+# process, not reset per test -- the full suite's TestClient calls from
+# every test file accumulate against it within its 60s sliding window, so
+# the real production default (120 req/60s) is nowhere near enough
+# headroom for hundreds of tests exercising HTTP endpoints in one session.
+# Raised only for tests; production still gets the real, conservative default.
+os.environ["OORIGOO_RATE_LIMIT_MAX"] = "100000"
 
 import pytest
 

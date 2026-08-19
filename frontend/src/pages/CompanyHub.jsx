@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Building2, Plus, Sparkles, Users } from "lucide-react";
+import { Building2, Plus, Sparkles, Users, Wand2 } from "lucide-react";
 import { api } from "../api/client.js";
 import { useAuth } from "../context/AuthContext.jsx";
 
@@ -194,6 +194,17 @@ export default function CompanyHub() {
                     </button>
                   ) : (
                     <span className="row-sub">No workforce yet</span>
+                  )}
+                  {canManage && (
+                    <button
+                      className="btn ghost"
+                      title="Describe a branching/conditional workflow for this role in plain English"
+                      onClick={() => navigate("/prompt-to-workflow", {
+                        state: { prefillPrompt: `${emp.role_title || emp.full_name}'s day-to-day workflow` },
+                      })}
+                    >
+                      <Wand2 size={14} /> Create AI Workflow
+                    </button>
                   )}
                 </div>
               </div>

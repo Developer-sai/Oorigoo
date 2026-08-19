@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Brain, Clock, DollarSign, GitBranch, ShieldAlert, Sparkles, Workflow } from "lucide-react";
+import { ArrowRight, Brain, Clock, DollarSign, GitBranch, ShieldAlert, Sparkles, Wand2, Workflow } from "lucide-react";
 import { api } from "../api/client.js";
 
 export default function Dashboard() {
@@ -26,6 +26,25 @@ export default function Dashboard() {
       <div className="page-header">
         <h1 className="page-title">Enterprise Overview</h1>
         <p className="page-subtitle">Business knowledge, converted into a supervised AI workforce.</p>
+      </div>
+
+      <div className="card" style={{ marginBottom: 16, borderColor: "var(--accent)" }}>
+        <div className="flex-between" style={{ flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <div className="row-title" style={{ fontSize: 15 }}>
+              <Wand2 size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
+              Prompt to Workflow
+            </div>
+            <div className="row-sub" style={{ marginTop: 4 }}>
+              Describe a process in plain English and get a real, validated workflow with actual conditional
+              branches and parallel steps -- revise it conversationally, then run it, export it, or turn it into
+              an AI workforce.
+            </div>
+          </div>
+          <button className="btn" onClick={() => navigate("/prompt-to-workflow")}>
+            Try it <ArrowRight size={14} />
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-4">

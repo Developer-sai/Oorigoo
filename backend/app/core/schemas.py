@@ -429,3 +429,128 @@ class SkillActivation(BaseModel):
     matched_on: str
     score: float
 
+
+# --------------------------------------------------------------------------
+# Workflow DSL -- the intermediate representation between a natural-language
+# prompt/edit instruction and a real, executable LangGraph StateGraph. See
+# app.services.workflow_planner (prompt -> DSL, conversational DSL editing),
+# app.services.dsl_validator (topology/reachability/safety checks before
+# compiling), and app.services.dsl_compiler (DSL -> live StateGraph /
+# standalone Python / ZIP bundle / linearized WorkforceTeam).
+#
+# `__start__`/`__end__` are reserved sentinel node ids (matching langgraph's
+# own START/END) that edges/conditional routes may reference without a
+# corresponding DSLNode entry -- the same convention app.services.
+# state_graph_engine already uses for its team-level pipeline graph.
+# --------------------------------------------------------------------------
+
+class DSLNodeType(str, Enum):
+    LLM = "llm"
+    TOOL = "tool"
+    REACT_AGENT = "react_agent"
+    HUMAN_REVIEW = "human_review"
+
+
+class DSLNode(BaseModel):
+    id: str
+    name: str
+    type: DSLNodeType
+    prompt: str = ""
+    # Required when type == "tool" or "react_agent" (react_agent's one
+    # allowed tool, if any) -- must be a name app.services.agent_tools.
+    # registry actually knows, checked by app.services.dsl_validator.
+    tool: str | None = None
+    requires_human_approval: bool = False
+    input_keys: list[str] = Field(default_factory=list)
+    output_keys: list[str] = Field(default_factory=list)
+
+
+class DSLEdge(BaseModel):
+    source: str
+    target: str
+
+
+class DSLConditionalEdge(BaseModel):
+    """One branch point: after `source` runs, evaluate `condition_key` from
+    state against `operator`/`threshold`, then route to `routes[<result>]`.
+    `operator` is one of gte/lte/gt/lt/eq/truthy/falsy; `routes` maps the
+    evaluated outcome ("true"/"false") to a target node id -- see
+    app.services.dsl_compiler._route_fn for exact evaluation semantics."""
+    source: str
+    condition_name: str = ""
+    condition_key: str
+    operator: str = "gte"
+    threshold: float | None = None
+    routes: dict[str, str] = Field(default_factory=dict)
+
+
+# state_schema maps a state key name -> a human-readable type label
+# ("string" | "number" | "boolean" | "array[string]" | ...), used for
+# documentation/validation only -- the live compiled graph's actual state
+# is a plain dict, not a strictly-typed schema, since state_schema is
+# author-defined and varies per workflow.
+DSLStateSchema = dict[str, str]
+
+
+class WorkflowGraphDSL(BaseModel):
+    id: str = Field(default_factory=_id)
+    name: str
+    description: str = ""
+    category: str = "General"
+    industry: str = "General"
+    state_schema: DSLStateSchema = Field(default_factory=dict)
+    nodes: list[DSLNode] = Field(default_factory=list)
+    edges: list[DSLEdge] = Field(default_factory=list)
+    conditional_edges: list[DSLConditionalEdge] = Field(default_factory=list)
+    fixed_edges: list[DSLEdge] = Field(default_factory=list)
+    interrupt_before: list[str] = Field(default_factory=list)
+    created_at: str = Field(default_factory=_now)
+    updated_at: str = Field(default_factory=_now)
+
+
+class GraphEditCommand(BaseModel):
+    instruction: str = Field(min_length=1, max_length=2000)
+
+
+class GraphDiff(BaseModel):
+    """What app.services.workflow_planner.edit_workflow_conversational()
+    actually changed -- shown to the human as a diff before/instead of just
+    prose, the same "show exactly what changed" principle already applied
+    to ConsultationMessage.applied_directives and workflow_editor's
+    WorkforceEditResult."""
+    added_nodes: list[str] = Field(default_factory=list)
+    removed_nodes: list[str] = Field(default_factory=list)
+    modified_nodes: list[str] = Field(default_factory=list)
+    added_edges: list[str] = Field(default_factory=list)
+    removed_edges: list[str] = Field(default_factory=list)
+    summary: list[str] = Field(default_factory=list)
+    understood: bool = True
+
+
+class DeepResearchRequest(BaseModel):
+    role_title: str
+    industry: str = "General"
+    focus: str = ""
+
+
+class DeepResearchResponse(BaseModel):
+    query: str = ""
+    summary: str = ""
+    # Honest disclosure of what this actually was -- see
+    # app.services.deep_researcher module docstring: general web search,
+    # best-effort site-scoped, never a guaranteed targeted scrape.
+    sources_note: str = ""
+    available: bool = False
+
+
+class DSLValidationIssue(BaseModel):
+    severity: str  # "error" | "warning"
+    code: str
+    message: str
+    node_id: str | None = None
+
+
+class DSLValidationResult(BaseModel):
+    is_valid: bool
+    issues: list[DSLValidationIssue] = Field(default_factory=list)
+

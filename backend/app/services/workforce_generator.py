@@ -454,6 +454,17 @@ def persist_team(team: WorkforceTeam) -> None:
     _db.doc_upsert(_DOC_TABLE, team.id, team.model_dump(), created_at=team.created_at)
 
 
+def register_team(team: WorkforceTeam) -> WorkforceTeam:
+    """Public entry point for a caller that built a WorkforceTeam itself
+    (e.g. app.services.dsl_compiler.to_workforce_team, linearizing a
+    WorkflowGraphDSL) rather than through generate_workforce() -- registers
+    it into the same in-memory + persisted registry every other team lives
+    in, so it's listable/gettable/approvable through the normal lifecycle."""
+    _teams[team.id] = team
+    persist_team(team)
+    return team
+
+
 _load_teams()
 
 

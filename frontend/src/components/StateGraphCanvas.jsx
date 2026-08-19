@@ -126,6 +126,7 @@ export default function StateGraphCanvas({
     sequential: { stroke: "var(--panel-border)", dash: "none", width: 1.6 },
     retry: { stroke: "var(--amber)", dash: "5 4", width: 1.6 },
     interrupt: { stroke: "var(--red)", dash: "3 3", width: 1.8 },
+    conditional: { stroke: "var(--teal)", dash: "6 3", width: 1.8 },
   };
 
   if (!nodes.length) {
