@@ -20,7 +20,7 @@ def test_validate_resource_name_rejects_leading_hyphen():
 
 
 def test_validate_resource_name_rejects_trailing_hyphen():
-    ok, bad_index = validate_resource_name("bucket-")
+    ok, _bad_index = validate_resource_name("bucket-")
     assert not ok
 
 

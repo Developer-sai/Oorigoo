@@ -21,6 +21,7 @@ in this module's own tests instead of silently handing back broken code.
 from __future__ import annotations
 
 import ast
+import itertools
 import re
 
 from app.core.schemas import AgentDefinition, WorkforceTeam
@@ -117,7 +118,7 @@ def generate_code(team: WorkforceTeam, filename: str = "workflow.py") -> str:
     for agent, fn_name in node_names:
         lines.append(f"    graph.add_node({agent.id!r}, {fn_name})")
     lines.append(f"    graph.add_edge(START, {node_names[0][0].id!r})")
-    for (prev, _), (nxt, _) in zip(node_names, node_names[1:]):
+    for (prev, _), (nxt, _) in itertools.pairwise(node_names):
         lines.append(f"    graph.add_edge({prev.id!r}, {nxt.id!r})")
     lines.append(f"    graph.add_edge({node_names[-1][0].id!r}, END)")
 

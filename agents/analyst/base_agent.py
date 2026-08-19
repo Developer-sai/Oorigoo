@@ -14,8 +14,8 @@ _BACKEND_DIR = Path(__file__).resolve().parents[2] / "backend"
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
-from app.services.agent_harness import AgentHarness  # noqa: E402
-from app.services.react_core import BaseReActAgent  # noqa: E402
+from app.services.agent_harness import AgentHarness
+from app.services.react_core import BaseReActAgent
 
 
 def _load_sibling(name: str):

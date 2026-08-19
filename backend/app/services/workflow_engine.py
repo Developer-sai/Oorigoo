@@ -9,6 +9,7 @@ then the graph resumes from its persisted checkpoint.
 from __future__ import annotations
 
 import asyncio
+import itertools
 from typing import TypedDict
 
 import aiosqlite
@@ -18,7 +19,6 @@ from langgraph.graph import END, START, StateGraph
 from app.core import config
 from app.core import db as _db
 from app.core.sanitize import sanitize_text, wrap_as_context
-from app.core.utils import now_iso as _now
 from app.core.schemas import (
     AgentDefinition,
     GovernanceDecision,
@@ -28,8 +28,23 @@ from app.core.schemas import (
     WorkflowRun,
     WorkforceTeam,
 )
-from app.services import agent_harness, agent_loader, agent_tools, cost_ledger, governance, integrations, learning, memory_store
-from app.services import output_verifier, permissions, skill_engine, team_budget, tracing, workforce_generator
+from app.core.utils import now_iso as _now
+from app.services import (
+    agent_harness,
+    agent_loader,
+    agent_tools,
+    cost_ledger,
+    governance,
+    integrations,
+    learning,
+    memory_store,
+    output_verifier,
+    permissions,
+    skill_engine,
+    team_budget,
+    tracing,
+    workforce_generator,
+)
 from app.services.content_cache import ContentAddressedCache
 from app.services.llm_provider import get_provider_chain
 from app.services.ws_manager import manager
@@ -348,7 +363,7 @@ async def _build_graph(team: WorkforceTeam, run_id: str):
         graph.add_node(agent.id, _make_node(agent, collection_name, run_id, team.source_role.industry, team.id))
 
     graph.add_edge(START, ordered[0].id)
-    for prev, nxt in zip(ordered, ordered[1:]):
+    for prev, nxt in itertools.pairwise(ordered):
         graph.add_edge(prev.id, nxt.id)
     graph.add_edge(ordered[-1].id, END)
 

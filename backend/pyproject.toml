@@ -1,0 +1,23 @@
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+ignore = [
+    # FastAPI's `param: X = Depends(...)` default-argument pattern is the
+    # framework's own documented idiom (see fastapi.tiangolo.com/tutorial/
+    # dependencies), not the general "mutable default argument" footgun
+    # this rule exists to catch -- rewriting every route handler in the
+    # codebase to Annotated[X, Depends(...)] would be pure churn against
+    # idiomatic, correct code.
+    "B008",
+    # Every doc-table-backed service module has an identical _load()
+    # pattern at startup: read each persisted row, skip (log-free) any
+    # that fails Pydantic validation, keep loading the rest. Deliberate,
+    # consistent, load-bearing resilience design (one malformed/stale-
+    # schema row must never crash startup) -- not the "swallowed error"
+    # footgun these rules exist to catch. Sprinkling ~15 identical inline
+    # noqa comments across every service module would be worse than one
+    # documented project-level exception here.
+    "BLE001",
+    "S112",
+]

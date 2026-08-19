@@ -10,11 +10,11 @@ os.environ["OORIGOO_DATA_DIR"] = tempfile.mkdtemp(prefix="oorigoo_test_data_")
 os.environ["OORIGOO_LLM_PROVIDER"] = "heuristic"
 os.environ["OORIGOO_JWT_SECRET"] = "test-secret-not-for-production"
 
-import pytest  # noqa: E402
+import pytest
 
-from app.core.auth import CurrentUser, create_access_token  # noqa: E402
-from app.core.schemas import CreateUserRequest, UserRole  # noqa: E402
-from app.services import company  # noqa: E402
+from app.core.auth import CurrentUser, create_access_token
+from app.core.schemas import CreateUserRequest, UserRole
+from app.services import company
 
 
 @pytest.fixture(scope="session")

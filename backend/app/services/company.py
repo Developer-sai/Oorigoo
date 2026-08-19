@@ -8,7 +8,6 @@ from app.core import db
 from app.core.auth import hash_password
 from app.core.schemas import CreateUserRequest, Employee, EmployeeStatus, Organization, Team, User
 
-
 # ---- organizations ----
 
 def create_organization(name: str, domain: str = "") -> Organization:

@@ -35,9 +35,8 @@ def test_traced_step_context_manager_finishes_on_success():
 def test_traced_step_context_manager_records_error_and_reraises():
     import pytest
 
-    with pytest.raises(ValueError):
-        with tracing.traced_step("run-trace-4", 0, "agent-1", "Agent"):
-            raise ValueError("boom")
+    with pytest.raises(ValueError), tracing.traced_step("run-trace-4", 0, "agent-1", "Agent"):
+        raise ValueError("boom")
 
     trace = tracing.get_trace("run-trace-4")
     assert trace[0]["status"] == "error"

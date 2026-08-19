@@ -118,7 +118,7 @@ def _send_email(integration: IntegrationConfig, text: str, run: WorkflowRun) -> 
                 server.login(config.SMTP_USER, config.SMTP_PASSWORD)
             server.sendmail(msg["From"], [integration.target], msg.as_string())
         return IntegrationExecutionStatus.SENT, f"Emailed to {integration.target}"
-    except Exception as exc:  # noqa: BLE001 - surface any SMTP failure as a recorded result, not a crash
+    except Exception as exc:
         return IntegrationExecutionStatus.FAILED, str(exc)[:200]
 
 

@@ -40,7 +40,7 @@ def test_create_admin_cli_rejects_a_weak_password(tmp_path):
             "--org", "Weak Password Co", "--email", "admin@weak.example",
             "--password", "weak", "--name", "Admin",
         ],
-        capture_output=True, text=True, timeout=30, env=_cli_env(tmp_path), cwd=str(_BACKEND_DIR),
+        capture_output=True, text=True, timeout=30, env=_cli_env(tmp_path), cwd=str(_BACKEND_DIR), check=False,
     )
     assert result.returncode != 0
     assert "Invalid admin account details" in result.stderr
@@ -56,7 +56,7 @@ def test_create_admin_cli_creates_a_working_account(tmp_path):
             "--org", "CLI Test Org", "--domain", "clitest.example",
             "--email", "admin@clitest.example", "--password", "RealPass123", "--name", "CLI Admin",
         ],
-        capture_output=True, text=True, timeout=30, env=_cli_env(tmp_path), cwd=str(_BACKEND_DIR),
+        capture_output=True, text=True, timeout=30, env=_cli_env(tmp_path), cwd=str(_BACKEND_DIR), check=False,
     )
     assert result.returncode == 0, f"stdout={result.stdout!r} stderr={result.stderr!r}"
     assert "Created organization 'CLI Test Org'" in result.stdout

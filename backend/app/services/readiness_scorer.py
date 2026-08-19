@@ -14,6 +14,7 @@ and savings estimates already computed by generate_workforce().
 """
 from __future__ import annotations
 
+import itertools
 import re
 
 from app.core.schemas import AgentArchetype, ReadinessPillarScore, WorkforceReadinessScore, WorkforceTeam
@@ -92,7 +93,7 @@ def _operational_score(team: WorkforceTeam) -> ReadinessPillarScore:
     else:
         notes.append("empty pipeline -- nothing to run")
 
-    strictly_increasing = all(a.order < b.order for a, b in zip(ordered, ordered[1:]))
+    strictly_increasing = all(a.order < b.order for a, b in itertools.pairwise(ordered))
     score += 10.0 if strictly_increasing else 0.0
     notes.append("execution order is well-formed" if strictly_increasing else "execution order has gaps or duplicates")
 

@@ -188,8 +188,14 @@ class ProviderInvoker:
 
             decision = model_router.route(name, default_model, prompt, context)
             try:
+                # Bind provider/decision as default args, not free variables:
+                # this lambda is consumed synchronously by retry_with_backoff
+                # within this same loop iteration, so the closure is safe
+                # either way -- but binding makes that safety explicit rather
+                # than relying on "nothing defers it," which a future
+                # refactor could silently break.
                 output = retry_with_backoff(
-                    lambda: provider.complete(prompt, context, model=decision.model), max_attempts=3
+                    lambda p=provider, d=decision: p.complete(prompt, context, model=d.model), max_attempts=3
                 )
                 breaker.record_success()
                 entry = cost_ledger.record_call(
@@ -198,7 +204,7 @@ class ProviderInvoker:
                 if team_id is not None:
                     team_budget.record(team_id, entry["cost_usd"])
                 return output
-            except Exception as exc:  # noqa: BLE001 - any provider failure falls through to the next one
+            except Exception as exc:
                 breaker.record_failure()
                 last_exc = exc
             finally:

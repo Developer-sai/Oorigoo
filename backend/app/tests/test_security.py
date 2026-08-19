@@ -188,9 +188,10 @@ def test_health_endpoint_does_not_leak_llm_provider():
 # ---- WebSocket auth ----
 
 def test_websocket_without_token_is_rejected():
-    with pytest.raises(Exception):
-        with client.websocket_connect("/api/workflows/ws/some-run-id"):
-            pass
+    from starlette.testclient import WebSocketDisconnect
+
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect("/api/workflows/ws/some-run-id"):
+        pass
 
 
 def test_websocket_with_valid_token_connects(auth_headers):

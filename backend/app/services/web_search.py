@@ -73,7 +73,7 @@ class OpenRouterWebSearchProvider(WebSearchProvider):
             )
             content = resp.choices[0].message.content
             return content.strip() if content else None
-        except Exception:  # noqa: BLE001 - a search failure must never break the caller's flow
+        except Exception:
             logger.warning("OpenRouterWebSearchProvider.search() failed -- continuing without web context", exc_info=True)
             return None
 

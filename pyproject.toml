@@ -1,0 +1,17 @@
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+ignore = [
+    # FastAPI's `param: X = Depends(...)` default-argument pattern is the
+    # framework's own documented idiom, not the general "mutable default
+    # argument" footgun this rule exists to catch.
+    "B008",
+    # Every doc-table-backed backend service module has an identical
+    # _load() pattern at startup: read each persisted row, skip (log-free)
+    # any that fails Pydantic validation, keep loading the rest. Deliberate,
+    # consistent, load-bearing resilience design, not the "swallowed error"
+    # footgun these rules exist to catch.
+    "BLE001",
+    "S112",
+]

@@ -98,7 +98,7 @@ def _load_module(archetype: AgentArchetype, agents_dir=None) -> ModuleType | Non
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
-    except Exception:  # noqa: BLE001 - a broken agent.py must never break workforce generation
+    except Exception:
         logger.warning("failed to load agents/%s/agent.py -- falling back to built-in agent config", dir_name, exc_info=True)
         return None
 
@@ -129,7 +129,7 @@ def build_agent(
         return None
     try:
         return module.build(role, order, requires_human_approval=requires_human_approval)
-    except Exception:  # noqa: BLE001 - same resilience contract as _load_module
+    except Exception:
         logger.warning("agents/%s/agent.py's build() raised -- falling back to built-in agent config",
                         _ARCHETYPE_DIRS.get(archetype), exc_info=True)
         return None
@@ -169,7 +169,7 @@ def _load_react_agent_module(archetype: AgentArchetype, agents_dir=None) -> Modu
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
-    except Exception:  # noqa: BLE001 - a broken base_agent.py must never break a live run
+    except Exception:
         logger.warning("failed to load agents/%s/base_agent.py -- falling back to a direct LLM call", dir_name, exc_info=True)
         return None
 
@@ -192,7 +192,7 @@ def build_react_agent(archetype: AgentArchetype, agent_id: str, agent_name: str,
         return None
     try:
         return module.build(agent_id, agent_name, **kwargs)
-    except Exception:  # noqa: BLE001 - same resilience contract as build_agent
+    except Exception:
         logger.warning("agents/%s/base_agent.py's build() raised -- falling back to a direct LLM call",
                         _ARCHETYPE_DIRS.get(archetype), exc_info=True)
         return None

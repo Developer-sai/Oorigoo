@@ -10,10 +10,11 @@ from __future__ import annotations
 import random
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from threading import Lock
-from typing import Callable, TypeVar
+from typing import Self, TypeVar
 
 T = TypeVar("T")
 
@@ -52,9 +53,11 @@ class CircuitBreaker:
     @property
     def state(self) -> CircuitState:
         with self._lock:
-            if self._state == CircuitState.OPEN and self._opened_at is not None:
-                if time.monotonic() - self._opened_at >= self.reset_timeout_s:
-                    self._state = CircuitState.HALF_OPEN
+            if (
+                self._state == CircuitState.OPEN and self._opened_at is not None
+                and time.monotonic() - self._opened_at >= self.reset_timeout_s
+            ):
+                self._state = CircuitState.HALF_OPEN
             return self._state
 
     def before_call(self) -> None:
@@ -105,7 +108,7 @@ def retry_with_backoff(fn: Callable[[], T], max_attempts: int = 4, base: float =
     for attempt in range(max_attempts):
         try:
             return fn()
-        except Exception as exc:  # noqa: BLE001 - deliberately generic: retry any transient failure
+        except Exception as exc:
             last_exc = exc
             if attempt < max_attempts - 1:
                 sleep(backoff_delay(attempt, base, cap))
@@ -174,7 +177,7 @@ class Bulkhead:
         with self._lock:
             self._in_flight = max(0, self._in_flight - 1)
 
-    def __enter__(self) -> "Bulkhead":
+    def __enter__(self) -> Self:
         if not self.try_acquire():
             raise RuntimeError("bulkhead at capacity")
         return self

@@ -10,9 +10,8 @@
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Sequence
-
 
 # ---------------------------------------------------------------------------
 # Myers diff + 3-way merge
@@ -155,7 +154,7 @@ def levenshtein(a: str, b: str) -> int:
 @dataclass
 class TreeNode:
     label: str
-    children: list["TreeNode"] = field(default_factory=list)
+    children: list[TreeNode] = field(default_factory=list)
 
 
 def _postorder(root: TreeNode) -> list[TreeNode]:

@@ -84,7 +84,7 @@ def test_workflow_py_actually_runs_standalone_via_subprocess():
         script_path = Path(tmp_dir) / "workflow.py"
         script_path.write_text(workflow_code, encoding="utf-8")
         result = subprocess.run(
-            [sys.executable, str(script_path)], capture_output=True, text=True, timeout=30,
+            [sys.executable, str(script_path)], capture_output=True, text=True, timeout=30, check=False,
         )
         assert result.returncode == 0, f"stdout={result.stdout!r} stderr={result.stderr!r}"
         assert "Paused before" in result.stdout

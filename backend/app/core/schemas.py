@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.utils import new_id as _id
 from app.core.utils import now_iso as _now
-
 
 # --------------------------------------------------------------------------
 # Organization / Teams / Employees / Users -- the client company's own
@@ -40,12 +39,12 @@ class EmployeeStatus(str, Enum):
 class Employee(BaseModel):
     id: str = Field(default_factory=_id)
     org_id: str
-    team_id: Optional[str] = None
+    team_id: str | None = None
     full_name: str
     email: str = ""
     role_title: str = ""
     status: EmployeeStatus = EmployeeStatus.ACTIVE
-    workforce_team_id: Optional[str] = None
+    workforce_team_id: str | None = None
     created_at: str = Field(default_factory=_now)
 
 
@@ -62,7 +61,7 @@ class User(BaseModel):
     email: str
     full_name: str
     role: UserRole = UserRole.EMPLOYEE
-    team_id: Optional[str] = None
+    team_id: str | None = None
     created_at: str = Field(default_factory=_now)
 
 
@@ -81,7 +80,7 @@ class CreateUserRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     full_name: str
     role: UserRole = UserRole.EMPLOYEE
-    team_id: Optional[str] = None
+    team_id: str | None = None
 
     @field_validator("password")
     @classmethod
@@ -280,8 +279,8 @@ class WorkforceTeam(BaseModel):
     # to it during architecture review.
     role_research_summary: str = ""
     architecture_status: ArchitectureStatus = ArchitectureStatus.PENDING_APPROVAL
-    approved_by: Optional[str] = None
-    approved_at: Optional[str] = None
+    approved_by: str | None = None
+    approved_at: str | None = None
     created_at: str = Field(default_factory=_now)
 
 
@@ -307,8 +306,8 @@ class StepResult(BaseModel):
     order: int
     status: StepStatus = StepStatus.PENDING
     output: str = ""
-    started_at: Optional[str] = None
-    finished_at: Optional[str] = None
+    started_at: str | None = None
+    finished_at: str | None = None
 
 
 class RunStatus(str, Enum):
@@ -355,16 +354,16 @@ class GovernanceRequest(BaseModel):
     recommendation: str
     producer_archetype: str = ""
     status: GovernanceStatus = GovernanceStatus.PENDING
-    reviewer: Optional[str] = None
+    reviewer: str | None = None
     decision_notes: str = ""
-    modified_output: Optional[str] = None
+    modified_output: str | None = None
     # Line-level Myers diff summary between `recommendation` and
     # `modified_output` (see app.services.governance.decide()) -- a
     # surgical record of exactly what the reviewer changed, instead of the
     # audit trail only ever showing two full-text blobs to compare by eye.
     diff_summary: str = ""
     created_at: str = Field(default_factory=_now)
-    decided_at: Optional[str] = None
+    decided_at: str | None = None
 
 
 class AuditLogEntry(BaseModel):
@@ -399,8 +398,8 @@ class SkillFrontmatter(BaseModel):
     """The YAML frontmatter of a SKILL.md file, per the agentskills.io spec."""
     name: str
     description: str
-    license: Optional[str] = None
-    compatibility: Optional[str] = None
+    license: str | None = None
+    compatibility: str | None = None
     metadata: dict[str, str] = Field(default_factory=dict)
     allowed_tools: str = Field(default="", alias="allowed-tools")
 

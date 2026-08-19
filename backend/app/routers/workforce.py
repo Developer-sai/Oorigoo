@@ -7,7 +7,15 @@ from pydantic import BaseModel, Field
 
 from app.core.auth import CurrentUser, get_current_user
 from app.core.schemas import BusinessRoleSchema, IntegrationConfig, WorkforceReadinessScore, WorkforceTeam
-from app.services import consultation, iac_generator, langgraph_code_generator, readiness_scorer, team_budget, workflow_zip_exporter, workforce_generator
+from app.services import (
+    consultation,
+    iac_generator,
+    langgraph_code_generator,
+    readiness_scorer,
+    team_budget,
+    workflow_zip_exporter,
+    workforce_generator,
+)
 
 router = APIRouter(prefix="/api/workforce", tags=["workforce"], dependencies=[Depends(get_current_user)])
 

@@ -26,7 +26,7 @@ class BloomFilter:
     def _positions(self, item: str) -> list[int]:
         positions = []
         for i in range(self.num_hashes):
-            digest = hashlib.md5(f"{i}:{item}".encode("utf-8")).hexdigest()
+            digest = hashlib.md5(f"{i}:{item}".encode()).hexdigest()
             positions.append(int(digest, 16) % self.size)
         return positions
 
@@ -66,7 +66,7 @@ class MinHasher:
         sig = []
         for i in range(self.num_perm):
             best = min(
-                int(hashlib.md5(f"{i}:{s}".encode("utf-8")).hexdigest(), 16) for s in shingles
+                int(hashlib.md5(f"{i}:{s}".encode()).hexdigest(), 16) for s in shingles
             )
             sig.append(best)
         return tuple(sig)

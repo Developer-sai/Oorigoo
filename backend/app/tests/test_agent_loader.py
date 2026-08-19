@@ -20,7 +20,7 @@ def _clear_cache():
 
 
 def _role(**overrides) -> BusinessRoleSchema:
-    defaults = dict(role_title="Support Engineer", industry="Software")
+    defaults = {"role_title": "Support Engineer", "industry": "Software"}
     defaults.update(overrides)
     return BusinessRoleSchema(**defaults)
 

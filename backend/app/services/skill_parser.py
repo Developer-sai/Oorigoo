@@ -53,7 +53,12 @@ def split_frontmatter(content: str) -> tuple[dict, str]:
     if data is None:
         data = {}
     if not isinstance(data, dict):
-        raise ValueError("frontmatter must be a YAML mapping (key: value pairs), not a list or scalar")
+        # ValueError, not TypeError: this validates the *content* of a
+        # user-supplied SKILL.md file (malformed YAML shape), not a Python
+        # API type contract -- and parse_skill_md()'s caller specifically
+        # catches (ValueError, yaml.YAMLError), so TypeError would escape
+        # uncaught and break that validation flow.
+        raise ValueError("frontmatter must be a YAML mapping (key: value pairs), not a list or scalar")  # noqa: TRY004
     return data, body.strip()
 
 

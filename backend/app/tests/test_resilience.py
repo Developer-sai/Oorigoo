@@ -79,10 +79,8 @@ def test_bulkhead_denies_beyond_capacity():
 
 def test_bulkhead_context_manager_raises_when_full():
     bulkhead = Bulkhead(max_concurrent=1)
-    with bulkhead:
-        with pytest.raises(RuntimeError):
-            with bulkhead:
-                pass
+    with bulkhead, pytest.raises(RuntimeError), bulkhead:
+        pass
 
 
 def test_idempotency_cache_stores_and_retrieves():

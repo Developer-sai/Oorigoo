@@ -47,7 +47,7 @@ def node_id(kind: str, label: str) -> str:
 
 
 def _edge_id(source: str, target: str, relation: str) -> str:
-    return hashlib.md5(f"{source}|{target}|{relation}".encode("utf-8")).hexdigest()
+    return hashlib.md5(f"{source}|{target}|{relation}".encode()).hexdigest()
 
 
 def build_graph(persist: bool = True) -> dict:

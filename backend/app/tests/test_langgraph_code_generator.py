@@ -78,7 +78,7 @@ def test_generated_code_actually_runs_standalone_via_subprocess():
 
         result = subprocess.run(
             [sys.executable, str(script_path)],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, timeout=30, check=False,
         )
         assert result.returncode == 0, f"stdout={result.stdout!r} stderr={result.stderr!r}"
         # The pipeline pauses before Human Review -- the script's own

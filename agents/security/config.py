@@ -11,8 +11,8 @@ _BACKEND_DIR = Path(__file__).resolve().parents[2] / "backend"
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
-from app.core.schemas import AgentArchetype  # noqa: E402
-from app.services.react_core import ReActConfig  # noqa: E402
+from app.core.schemas import AgentArchetype
+from app.services.react_core import ReActConfig
 
 ARCHETYPE = AgentArchetype.SECURITY
 ALLOWED_TOOLS: tuple[str, ...] = ("search_memory", "impact_analysis")

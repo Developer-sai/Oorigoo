@@ -9,8 +9,9 @@ propagating up and crashing the pipeline.
 from __future__ import annotations
 
 import concurrent.futures
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from app.services.agent_harness import AgentHarness
 
@@ -72,7 +73,7 @@ class ToolRegistry:
         except concurrent.futures.TimeoutError:
             future.cancel()
             return ToolResult(ok=False, tool_name=tool_name, error=f"'{tool_name}' timed out after {tool.timeout_seconds}s")
-        except Exception as exc:  # noqa: BLE001 - a tool's own failure must never crash the pipeline
+        except Exception as exc:
             return ToolResult(ok=False, tool_name=tool_name, error=f"{type(exc).__name__}: {exc}"[:300])
 
 

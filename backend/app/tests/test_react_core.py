@@ -19,7 +19,7 @@ def test_parses_a_well_formed_action_step():
 
 def test_parses_a_final_answer_step():
     raw = "Thought: I have enough information now.\nAction: Final Answer\nAction Input: Here is the complete report."
-    thought, action, action_input = parse_react_response(raw)
+    _thought, action, action_input = parse_react_response(raw)
     assert action is None
     assert action_input == "Here is the complete report."
 

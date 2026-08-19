@@ -26,7 +26,7 @@ def test_parse_valid_skill_md():
 
 def test_parse_minimal_skill_md():
     content = "---\nname: minimal-skill\ndescription: Does a minimal thing.\n---\nBody.\n"
-    frontmatter, body, result = skill_parser.parse_skill_md(content)
+    frontmatter, _body, result = skill_parser.parse_skill_md(content)
     assert result.is_valid
     assert frontmatter.name == "minimal-skill"
 

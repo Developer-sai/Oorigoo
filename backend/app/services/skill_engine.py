@@ -81,7 +81,7 @@ def load_builtin_skills(agents_dir: Path | None = None) -> int:
         if not skill_md_path.is_file():
             continue
         content = skill_md_path.read_text(encoding="utf-8", errors="replace")
-        frontmatter, body, result = parse_skill_md(content, expected_dir_name=skill_dir.name)
+        frontmatter, body, _result = parse_skill_md(content, expected_dir_name=skill_dir.name)
         if frontmatter is None:
             continue  # invalid built-in SKILL.md -- skip it rather than fail startup
 

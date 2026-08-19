@@ -122,7 +122,7 @@ def sugiyama_layout(
 # ---------------------------------------------------------------------------
 
 class _QuadTreeNode:
-    __slots__ = ("x_min", "y_min", "x_max", "y_max", "mass", "com_x", "com_y", "body", "children")
+    __slots__ = ("body", "children", "com_x", "com_y", "mass", "x_max", "x_min", "y_max", "y_min")
 
     def __init__(self, x_min: float, y_min: float, x_max: float, y_max: float) -> None:
         self.x_min, self.y_min, self.x_max, self.y_max = x_min, y_min, x_max, y_max
@@ -130,9 +130,9 @@ class _QuadTreeNode:
         self.com_x = 0.0
         self.com_y = 0.0
         self.body: tuple[str, float, float] | None = None
-        self.children: list["_QuadTreeNode"] | None = None
+        self.children: list[_QuadTreeNode] | None = None
 
-    def _quadrant_for(self, x: float, y: float) -> "_QuadTreeNode":
+    def _quadrant_for(self, x: float, y: float) -> _QuadTreeNode:
         assert self.children is not None
         mx, my = (self.x_min + self.x_max) / 2, (self.y_min + self.y_max) / 2
         idx = (0 if x < mx else 1) + (0 if y < my else 2)

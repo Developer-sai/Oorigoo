@@ -49,7 +49,8 @@ def test_is_resumable_true_for_paused_run_with_known_team():
     )
     team = workforce_generator.generate_workforce(role)
     workflow_engine._teams["fake-run-id"] = team
-    from app.core.schemas import RunStatus as RS, StepResult, WorkflowRun
+    from app.core.schemas import RunStatus as RS
+    from app.core.schemas import StepResult, WorkflowRun
 
     run = WorkflowRun(id="fake-run-id", team_id=team.id, team_name=team.name, status=RS.PAUSED_FOR_APPROVAL,
                        steps=[StepResult(agent_id="a", agent_name="A", archetype=team.agents[0].archetype, order=0)])
@@ -62,7 +63,8 @@ def test_is_resumable_false_for_completed_run():
         "done.md", "# Done Role\n## Responsibilities\n- Do a thing\n"
     )
     team = workforce_generator.generate_workforce(role)
-    from app.core.schemas import RunStatus as RS, StepResult, WorkflowRun
+    from app.core.schemas import RunStatus as RS
+    from app.core.schemas import StepResult, WorkflowRun
 
     workflow_engine._teams["done-run-id"] = team
     run = WorkflowRun(id="done-run-id", team_id=team.id, team_name=team.name, status=RS.COMPLETE,

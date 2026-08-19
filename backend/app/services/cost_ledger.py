@@ -38,7 +38,7 @@ try:
     import tiktoken
 
     _encoder = tiktoken.get_encoding("cl100k_base")
-except Exception:  # noqa: BLE001 - tiktoken missing, or its BPE file can't be fetched offline
+except Exception:
     _encoder = None
 
 
@@ -46,8 +46,9 @@ def count_tokens(text: str) -> int:
     if _encoder is not None:
         try:
             return len(_encoder.encode(text))
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:  # noqa: S110 - hot path (every LLM call): logging every
+            pass            # failure here would spam, not help; the heuristic
+                             # fallback below is itself the meaningful signal.
     # Heuristic fallback: ~4 characters per token is the standard rough
     # estimate for English text, used when a real BPE tokenizer isn't
     # available -- still far better than the previous "nothing counted".

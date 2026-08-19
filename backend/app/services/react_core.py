@@ -32,8 +32,9 @@ doesn't have it.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable, TypedDict
+from typing import TypedDict
 
 from app.services import agent_tools, output_verifier
 from app.services.agent_harness import AgentHarness

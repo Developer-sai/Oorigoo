@@ -26,20 +26,20 @@ def _role(text=MARKETING_JD, name="mkt.md"):
 # ---------------------------------------------------------------------------
 
 def test_parse_directives_add():
-    includes, excludes, risk, notes = consultation._parse_directives("please add compliance and add security")
+    includes, excludes, risk, _notes = consultation._parse_directives("please add compliance and add security")
     assert set(includes) == {AgentArchetype.COMPLIANCE, AgentArchetype.SECURITY}
     assert excludes == []
     assert risk is None
 
 
 def test_parse_directives_remove():
-    includes, excludes, risk, notes = consultation._parse_directives("exclude documentation, skip reporting")
+    includes, excludes, _risk, _notes = consultation._parse_directives("exclude documentation, skip reporting")
     assert set(excludes) == {AgentArchetype.DOCUMENTATION, AgentArchetype.REPORTING}
     assert includes == []
 
 
 def test_parse_directives_mandatory_archetype_exclusion_is_noted_not_silently_dropped():
-    includes, excludes, risk, notes = consultation._parse_directives("exclude human review")
+    _includes, excludes, _risk, notes = consultation._parse_directives("exclude human review")
     assert AgentArchetype.HUMAN_REVIEW in excludes  # parsed...
     assert any("mandatory" in n for n in notes)      # ...but flagged as non-applicable
 

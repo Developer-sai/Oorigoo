@@ -15,6 +15,10 @@ _BACKEND_DIR = Path(__file__).resolve().parents[2] / "backend"
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
-from app.services.react_core import AgentExecutionResult, ReActState, ReActStep  # noqa: E402
+from app.services.react_core import (
+    AgentExecutionResult,
+    ReActState,
+    ReActStep,
+)
 
-__all__ = ["ReActState", "ReActStep", "AgentExecutionResult"]
+__all__ = ["AgentExecutionResult", "ReActState", "ReActStep"]

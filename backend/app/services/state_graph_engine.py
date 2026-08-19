@@ -29,12 +29,13 @@ Reuses existing infrastructure rather than reinventing it:
 from __future__ import annotations
 
 import ast
+import itertools
 import time
 from dataclasses import dataclass
 from typing import Any
 
-from app.core.schemas import AgentArchetype, AgentDefinition, BusinessRoleSchema, WorkforceTeam
 from app.core.sanitize import sanitize_text, wrap_as_context
+from app.core.schemas import AgentArchetype, AgentDefinition, BusinessRoleSchema, WorkforceTeam
 from app.services import (
     agent_harness,
     agent_tools,
@@ -359,7 +360,7 @@ def build_workforce_state_graph(team: WorkforceTeam, include_agent_graphs: bool 
     nodes.append({"id": terminal_id, "label": "END", "category": "control", "order": ordered[-1].order + 2, "requires_human_approval": False})
 
     edges = [{"source": "__start__", "target": ordered[0].id, "relation": "", "kind": "sequential"}]
-    for prev, nxt in zip(ordered, ordered[1:]):
+    for prev, nxt in itertools.pairwise(ordered):
         edges.append({
             "source": prev.id, "target": nxt.id,
             "relation": "interrupt: awaiting approval" if nxt.requires_human_approval else "",
@@ -628,7 +629,7 @@ def generate_agent_langgraph_code(
         for name in node_names:
             lines.append(f"    graph.add_node({name!r}, {name})")
         lines.append(f"    graph.add_edge(START, {node_names[0]!r})")
-        for prev, nxt in zip(node_names, node_names[1:]):
+        for prev, nxt in itertools.pairwise(node_names):
             lines.append(f"    graph.add_edge({prev!r}, {nxt!r})")
         lines.append(f"    graph.add_edge({node_names[-1]!r}, END)")
         lines.append("    return graph.compile(checkpointer=MemorySaver())")
@@ -645,7 +646,7 @@ def generate_agent_langgraph_code(
         lines.append('    graph.add_node("bump_iteration", bump_iteration)')
         lines.append('    graph.add_node("state_emit", state_emit)')
         lines.append(f"    graph.add_edge(START, {straight_line[0]!r})")
-        for prev, nxt in zip(straight_line, straight_line[1:]):
+        for prev, nxt in itertools.pairwise(straight_line):
             lines.append(f"    graph.add_edge({prev!r}, {nxt!r})")
         lines.append(
             '    graph.add_conditional_edges("model_inference", output_verification, '

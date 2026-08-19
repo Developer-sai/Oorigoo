@@ -39,7 +39,6 @@ import io
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 from app.core import db as _db
 from app.core.schemas import BusinessRoleSchema, TaskItem
@@ -143,14 +142,14 @@ _BULLET_RE = re.compile(r"^\s*(?:[-*•▸►→]|\d+[.):])\s+(.*)")
 _HEADER_RE = re.compile(r"^#{1,4}\s+(.*)")
 
 
-def _classify_line(line: str) -> Optional[str]:
+def _classify_line(line: str) -> str | None:
     """
     Score each vocabulary against the line and return the highest-scoring
     section kind. Returns None if no vocabulary scores above threshold.
     Weighted scoring gives more resistance to accidental keyword matches.
     """
     lowered = line.lower()
-    best_kind: Optional[str] = None
+    best_kind: str | None = None
     best_score = 0
     for kind, entries in _SECTION_VOCAB.items():
         score = sum(weight for kw, weight in entries if kw in lowered)
@@ -203,7 +202,7 @@ def _parse_document(filename: str, text: str) -> DocumentNode:
     """
     lines = text.splitlines()
     doc = DocumentNode(filename=filename, raw_text_excerpt=text[:1200])
-    current_section: Optional[SectionNode] = None
+    current_section: SectionNode | None = None
 
     for line in lines:
         # Check bullet / clause within a section FIRST so bullet items containing keywords
@@ -394,13 +393,13 @@ def analyze_document(filename: str, text: str) -> BusinessRoleSchema:
     # structured" is whether any section actually captured content, not
     # whether any line merely looked header-ish.
     if any(s.clauses for s in doc.sections):
-        get = lambda kind: _sections_of_kind(doc, kind)  # noqa: E731
+        get = lambda kind: _sections_of_kind(doc, kind)
         role_title = _guess_role_title(text, filename)
     else:
         # No section actually captured clauses -- a free-form prompt, not
         # a structured JD/SOP. See _classify_free_form_sentences above.
         buckets = _classify_free_form_sentences(text)
-        get = lambda kind: buckets[kind]  # noqa: E731
+        get = lambda kind: buckets[kind]
         role_title = _guess_role_title_from_prose(text)
 
     tasks_raw = get("tasks") or get("responsibilities")[:6]
@@ -470,7 +469,7 @@ def merge_roles(roles: list[BusinessRoleSchema]) -> BusinessRoleSchema:
 # Utility: expose Merkle root for external inspection / logging
 # ---------------------------------------------------------------------------
 
-def get_document_merkle_root(filename: str) -> Optional[str]:
+def get_document_merkle_root(filename: str) -> str | None:
     """Return the stored Merkle root for a filename, or None if not yet indexed."""
     return _merkle_cache.get(filename)
 

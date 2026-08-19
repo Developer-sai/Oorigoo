@@ -35,6 +35,7 @@ from __future__ import annotations
 import re
 
 from app.core import db as _db
+from app.core.sanitize import sanitize_text
 from app.core.schemas import (
     AgentArchetype,
     BusinessRoleSchema,
@@ -43,7 +44,6 @@ from app.core.schemas import (
     ConsultationRole,
     ConsultationSession,
 )
-from app.core.sanitize import sanitize_text
 from app.core.utils import now_iso as _now
 from app.services import llm_provider, workforce_generator
 

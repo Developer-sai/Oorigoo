@@ -11,7 +11,6 @@ with a subtree max-end is the right complexity/simplicity trade.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 
 @dataclass
@@ -20,18 +19,18 @@ class _Node:
     high: float
     value: object
     max_end: float
-    left: Optional["_Node"] = None
-    right: Optional["_Node"] = None
+    left: _Node | None = None
+    right: _Node | None = None
 
 
 class IntervalTree:
     def __init__(self) -> None:
-        self._root: Optional[_Node] = None
+        self._root: _Node | None = None
 
     def insert(self, low: float, high: float, value: object) -> None:
         self._root = self._insert(self._root, low, high, value)
 
-    def _insert(self, node: Optional[_Node], low: float, high: float, value: object) -> _Node:
+    def _insert(self, node: _Node | None, low: float, high: float, value: object) -> _Node:
         if node is None:
             return _Node(low=low, high=high, value=value, max_end=high)
         if low < node.low:
@@ -48,7 +47,7 @@ class IntervalTree:
         self._query_point(self._root, point, results)
         return results
 
-    def _query_point(self, node: Optional[_Node], point: float, results: list[object]) -> None:
+    def _query_point(self, node: _Node | None, point: float, results: list[object]) -> None:
         if node is None or point > node.max_end:
             return
         if node.left is not None:
@@ -65,7 +64,7 @@ class IntervalTree:
         self._query_overlap(self._root, low, high, results)
         return results
 
-    def _query_overlap(self, node: Optional[_Node], low: float, high: float, results: list[object]) -> None:
+    def _query_overlap(self, node: _Node | None, low: float, high: float, results: list[object]) -> None:
         if node is None or low > node.max_end:
             return
         if node.left is not None:
