@@ -13,6 +13,7 @@ from app.services import (
     langgraph_code_generator,
     readiness_scorer,
     team_budget,
+    workflow_editor,
     workflow_zip_exporter,
     workforce_generator,
 )
@@ -86,6 +87,38 @@ async def approve_architecture(team_id: str, user: CurrentUser = Depends(get_cur
     if not team:
         raise HTTPException(status_code=404, detail="Workforce team not found")
     return team
+
+
+class EditWorkforceRequest(BaseModel):
+    instruction: str = Field(min_length=1, max_length=2000)
+
+
+class WorkforceEditResponse(BaseModel):
+    team: WorkforceTeam
+    added: list[str]
+    removed: list[str]
+    risk_gate_changed: bool | None
+    applied_directives: list[str]
+    understood: bool
+
+
+@router.post("/{team_id}/edit", response_model=WorkforceEditResponse)
+async def edit_workforce(team_id: str, body: EditWorkforceRequest) -> WorkforceEditResponse:
+    """Conversational roster edit against an *already-generated* team --
+    "add compliance", "remove documentation", "gate security" -- the same
+    directive vocabulary app.services.consultation understands pre-generation,
+    now reusable after the fact. Always resets the team to PENDING_APPROVAL
+    so the change gets re-reviewed before the team can run again."""
+    team = workforce_generator.get_team(team_id)
+    if not team:
+        raise HTTPException(status_code=404, detail="Workforce team not found")
+
+    result = workflow_editor.edit_workforce(team, body.instruction)
+    return WorkforceEditResponse(
+        team=result.team, added=result.added, removed=result.removed,
+        risk_gate_changed=result.risk_gate_changed, applied_directives=result.applied_directives,
+        understood=result.understood,
+    )
 
 
 @router.get("/{team_id}/langgraph-code")

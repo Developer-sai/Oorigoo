@@ -328,6 +328,28 @@ def build_agent_for_archetype(
     return _build_agent(archetype, role, order, risk_gated_approval=risk_gated_approval)
 
 
+def reorder_agents(agents: list[AgentDefinition]) -> list[AgentDefinition]:
+    """Public entry point for app.services.workflow_editor: after adding or
+    removing agents from an already-generated team's roster, put the
+    remaining set back into the same canonical _PIPELINE_ORDER used at
+    first generation and reassign contiguous `order` values."""
+    ordered = sorted(agents, key=lambda a: _PIPELINE_ORDER.index(a.archetype))
+    for i, agent in enumerate(ordered):
+        agent.order = i
+    return ordered
+
+
+def set_risk_gated_approval(team: WorkforceTeam, risk_gated_approval: bool) -> None:
+    """Public entry point for app.services.workflow_editor: apply a risk-gate
+    on/off directive to an already-generated team's Compliance/Security
+    agents, using the exact same policy generate_workforce() applies at
+    first generation (_RISK_GATED_ARCHETYPES, _RISK_THRESHOLD_FOR_GATING)."""
+    gate = risk_gated_approval and risk_score(team.source_role) >= _RISK_THRESHOLD_FOR_GATING
+    for agent in team.agents:
+        if agent.archetype in _RISK_GATED_ARCHETYPES:
+            agent.requires_human_approval = gate
+
+
 def _estimate_savings(role: BusinessRoleSchema) -> tuple[float, float]:
     hours_per_week = sum(t.est_hours_per_week for t in role.tasks) or len(role.responsibilities) * 2.0
     # Assume automation reclaims 70% of the manual time currently spent on these tasks.

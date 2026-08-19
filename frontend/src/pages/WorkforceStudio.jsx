@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
-  ArrowRight, Boxes, CheckCircle2, Clock, DollarSign, Download, Gauge, Plug, PlayCircle, ShieldCheck, Waypoints, X,
+  ArrowRight, Boxes, CheckCircle2, Clock, DollarSign, Download, Gauge, MessageSquareText, Plug, PlayCircle,
+  ShieldCheck, Waypoints, X,
 } from "lucide-react";
 import { api } from "../api/client.js";
 import StateGraphModal from "../components/StateGraphModal.jsx";
@@ -27,6 +28,9 @@ export default function WorkforceStudio() {
   const [skillsByArchetype, setSkillsByArchetype] = useState({});
   const [stateGraphView, setStateGraphView] = useState(null); // { mode: "agent", agentId } | { mode: "pipeline" }
   const [readiness, setReadiness] = useState(null);
+  const [editInstruction, setEditInstruction] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [editResult, setEditResult] = useState(null);
 
   useEffect(() => {
     if (teamId && (!team || team.id !== teamId)) {
@@ -91,6 +95,22 @@ export default function WorkforceStudio() {
       setError(err.message);
     } finally {
       setExportingZip(false);
+    }
+  }
+
+  async function handleEditWorkforce() {
+    if (!editInstruction.trim()) return;
+    setEditing(true);
+    setError("");
+    try {
+      const result = await api.editWorkforce(team.id, editInstruction.trim());
+      setTeam(result.team);
+      setEditResult(result);
+      if (result.understood) setEditInstruction("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setEditing(false);
     }
   }
 
@@ -262,6 +282,36 @@ export default function WorkforceStudio() {
             </button>
           </div>
         </div>
+
+        <div className="flex-gap" style={{ marginBottom: 10 }}>
+          <input
+            className="field"
+            style={{ flex: 1 }}
+            placeholder='Edit this roster in plain English — "add compliance", "remove documentation", "gate security"…'
+            value={editInstruction}
+            onChange={(e) => setEditInstruction(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleEditWorkforce()}
+          />
+          <button className="btn ghost sm" onClick={handleEditWorkforce} disabled={editing || !editInstruction.trim()}>
+            {editing ? <span className="spinner" /> : <MessageSquareText size={13} />}
+            Apply Edit
+          </button>
+        </div>
+        {editResult && (
+          <div className="row-sub" style={{ marginBottom: 14, fontSize: 12 }}>
+            {editResult.understood ? (
+              editResult.applied_directives.length > 0 ? (
+                <>Applied: {editResult.applied_directives.join("; ")}. Re-approve the architecture to run again.</>
+              ) : (
+                <>No change — that roster already matches the instruction.</>
+              )
+            ) : (
+              <>Didn't recognize a directive in that instruction — try naming an archetype to add/exclude
+                (e.g. analyst, research, quality, compliance, security, documentation) or "risk-gate this".</>
+            )}
+          </div>
+        )}
+
         <div className="pipeline">
           {ordered.map((agent, i) => {
             const boundSkills = skillsByArchetype[agent.archetype] || [];

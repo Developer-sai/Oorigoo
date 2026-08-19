@@ -118,6 +118,9 @@ export const api = {
 
   approveArchitecture: (teamId) => request(`/workforce/${teamId}/approve`, { method: "POST" }),
 
+  editWorkforce: (teamId, instruction) =>
+    request(`/workforce/${teamId}/edit`, { method: "POST", body: JSON.stringify({ instruction }) }),
+
   addIntegration: (teamId, body) =>
     request(`/workforce/${teamId}/integrations`, { method: "POST", body: JSON.stringify(body) }),
   removeIntegration: (teamId, integrationId) =>
