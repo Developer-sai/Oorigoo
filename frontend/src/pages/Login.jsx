@@ -51,7 +51,7 @@ export default function Login() {
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="admin@acmecorp.com"
+          placeholder="you@company.com"
           autoFocus
           required
           style={{ marginBottom: 14 }}

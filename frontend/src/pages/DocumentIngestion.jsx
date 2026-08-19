@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ClipboardPaste, FileText, MessagesSquare, Plus, Sparkles, UploadCloud, X } from "lucide-react";
+import { ClipboardPaste, MessagesSquare, Plus, Sparkles, UploadCloud, X } from "lucide-react";
 import { api } from "../api/client.js";
 import ConsultationChat from "../components/ConsultationChat.jsx";
 
@@ -61,19 +61,6 @@ export default function DocumentIngestion() {
     setError("");
     try {
       const result = await api.parseJDText(pastedText);
-      setRole(result);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleDemo() {
-    setLoading(true);
-    setError("");
-    try {
-      const result = await api.loadDemoDocument();
       setRole(result);
     } catch (err) {
       setError(err.message);
@@ -226,17 +213,6 @@ export default function DocumentIngestion() {
             onChange={(e) => addExtraFiles(e.target.files)}
           />
 
-          {!primaryFile && (
-            <>
-              <div className="divider" />
-              <div className="flex-between">
-                <div className="row-sub">No document on hand? Try the built-in Insurance Quality Analyst case study.</div>
-                <button className="btn secondary" onClick={handleDemo} disabled={loading}>
-                  <FileText size={15} /> Load Demo Document
-                </button>
-              </div>
-            </>
-          )}
         </div>
       )}
 

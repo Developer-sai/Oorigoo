@@ -10,12 +10,24 @@ persistence with multiple processes; a proper datastore removes it.
 import asyncio
 
 from app.core.schemas import GovernanceDecision
-from app.scenarios.quality_analyst import DEMO_DOCUMENT, DEMO_FILENAME
 from app.services import bi_engine, governance, langgraph_code_generator, workflow_engine, workforce_generator
+
+_JD = (
+    "# Quality Analyst - Insurance Claims Operations\n"
+    "## Responsibilities\n"
+    "- Collect and triage customer complaint data across claims and policy servicing\n"
+    "- Analyze recurring errors in claims processing and underwriting decisions\n"
+    "- Investigate root causes behind repeated policyholder complaints\n"
+    "## Business Rules\n"
+    "- All regulatory submissions must be reviewed by a compliance-trained analyst\n"
+    "## KPIs\n"
+    "- Complaint resolution time\n"
+    "- Claims error rate\n"
+)
 
 
 async def main() -> None:
-    role = bi_engine.analyze_document(DEMO_FILENAME, DEMO_DOCUMENT)
+    role = bi_engine.analyze_document("quality_analyst.md", _JD)
     print("Role:", role.role_title, "| industry:", role.industry)
     print("Responsibilities:", len(role.responsibilities), "Tasks:", len(role.tasks), "KPIs:", role.kpis)
     assert role.responsibilities, "expected responsibilities to be extracted"

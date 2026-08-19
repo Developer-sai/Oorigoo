@@ -304,6 +304,72 @@ def _guess_role_title(text: str, filename: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Free-form prompt fallback -- when a document has no section that actually
+# captured content (a conversational prompt like "I need someone to handle
+# support escalations...", not a structured JD/SOP), analyze_document()
+# would otherwise return an almost-empty role. This splits the prose into
+# sentence-then-clause fragments (conjunctions/semicolons, the same job
+# bullets do structurally) and classifies each one -- but unlike
+# _classify_line (built to recognize HEADER vocabulary like "Key
+# Performance Indicators"), free-form CONTENT reads like "triage tickets,
+# coach reps" -- action-oriented, not header-shaped -- so a fragment that
+# doesn't clearly match kpis/business_rules/risks/required_skills/
+# data_dependencies vocabulary defaults to "responsibilities" instead of
+# being silently dropped: a role description is primarily about what the
+# person does. Only engaged when no section captured real content, so
+# every structured-document code path is completely unaffected.
+# ---------------------------------------------------------------------------
+
+_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
+_CLAUSE_SPLIT_RE = re.compile(r";\s+|,?\s+and\s+(?=[a-z])")
+_ROLE_TITLE_LEAD_IN_RE = re.compile(
+    r"\b(?:need(?:s)?|looking for|hir(?:e|ing for)|want(?:s)?)\s+(?:a|an|someone to|somebody to)\s+(.+?)(?:[.,;]|$)",
+    re.IGNORECASE,
+)
+_MAX_PROSE_TITLE_WORDS = 8
+
+
+def _guess_role_title_from_prose(text: str) -> str:
+    match = _ROLE_TITLE_LEAD_IN_RE.search(text)
+    candidate = match.group(1).strip() if match else text.strip()
+    words = [w for w in candidate.split() if w]
+    return " ".join(words[:_MAX_PROSE_TITLE_WORDS]).title() if words else "Untitled Role"
+
+
+def _classify_fragment_for_prose(fragment: str) -> str:
+    lowered = fragment.lower()
+    best_kind = "responsibilities"
+    best_score = 0
+    for kind, entries in _SECTION_VOCAB.items():
+        if kind in ("tasks", "responsibilities"):
+            continue  # "responsibilities" is the default bucket itself; "tasks" overlaps it
+        score = sum(weight for kw, weight in entries if kw in lowered)
+        if score > best_score:
+            best_score = score
+            best_kind = kind
+    return best_kind if best_score >= 2 else "responsibilities"
+
+
+def _classify_free_form_sentences(text: str) -> dict[str, list[str]]:
+    # Strip markdown header/title lines first -- e.g. a bare "# Empty Role"
+    # with nothing else is structural markup (a title), not prose content,
+    # even though it didn't classify into a named section. Without this, a
+    # document that's just a title with no real body fabricates the title
+    # itself as a "responsibility" simply because nothing else was found.
+    prose_lines = [line for line in text.splitlines() if not _HEADER_RE.match(line.strip())]
+    prose_text = "\n".join(prose_lines)
+
+    sentences = [s.strip() for s in _SENTENCE_RE.split(prose_text) if s.strip()]
+    buckets: dict[str, list[str]] = {kind: [] for kind in _SECTION_VOCAB}
+    for sentence in sentences:
+        for fragment in _CLAUSE_SPLIT_RE.split(sentence):
+            fragment = fragment.strip().rstrip(".!?").strip()
+            if fragment:
+                buckets[_classify_fragment_for_prose(fragment)].append(fragment)
+    return buckets
+
+
+# ---------------------------------------------------------------------------
 # Public API — analyze_document and merge_roles
 # ---------------------------------------------------------------------------
 
@@ -321,20 +387,36 @@ def analyze_document(filename: str, text: str) -> BusinessRoleSchema:
     """
     doc = _parse_document(filename, text)
 
-    tasks_raw = _sections_of_kind(doc, "tasks") or _sections_of_kind(doc, "responsibilities")[:6]
+    # A prose sentence can accidentally score high enough against the
+    # header vocabulary to open a SectionNode (e.g. "...follow our refund
+    # policy..." scores as a "business_rules" header) even though it has no
+    # bullet clauses under it -- so the real test for "is this genuinely
+    # structured" is whether any section actually captured content, not
+    # whether any line merely looked header-ish.
+    if any(s.clauses for s in doc.sections):
+        get = lambda kind: _sections_of_kind(doc, kind)  # noqa: E731
+        role_title = _guess_role_title(text, filename)
+    else:
+        # No section actually captured clauses -- a free-form prompt, not
+        # a structured JD/SOP. See _classify_free_form_sentences above.
+        buckets = _classify_free_form_sentences(text)
+        get = lambda kind: buckets[kind]  # noqa: E731
+        role_title = _guess_role_title_from_prose(text)
+
+    tasks_raw = get("tasks") or get("responsibilities")[:6]
     tasks = [TaskItem(name=t, description=t, est_hours_per_week=2.0) for t in tasks_raw]
 
     role = BusinessRoleSchema(
         source_document=filename,
-        role_title=_guess_role_title(text, filename),
+        role_title=role_title,
         industry=_guess_industry(text),
-        responsibilities=_sections_of_kind(doc, "responsibilities") or _sections_of_kind(doc, "tasks"),
+        responsibilities=get("responsibilities") or get("tasks"),
         tasks=tasks,
-        kpis=_sections_of_kind(doc, "kpis"),
-        business_rules=_sections_of_kind(doc, "business_rules"),
-        required_skills=_sections_of_kind(doc, "required_skills"),
-        data_dependencies=_sections_of_kind(doc, "data_dependencies"),
-        risks=_sections_of_kind(doc, "risks"),
+        kpis=get("kpis"),
+        business_rules=get("business_rules"),
+        required_skills=get("required_skills"),
+        data_dependencies=get("data_dependencies"),
+        risks=get("risks"),
         raw_text_excerpt=text[:1200],
     )
 

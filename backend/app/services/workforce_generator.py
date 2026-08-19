@@ -26,7 +26,7 @@ from app.core.schemas import (
     WorkforceTeam,
 )
 from app.core.utils import now_iso as _now
-from app.services import agent_loader, llm_provider
+from app.services import agent_loader, llm_provider, web_search
 
 # Keyword triggers -> archetype. A role pulls in every archetype whose
 # keywords appear in its extracted text, so the generated team reflects
@@ -343,10 +343,11 @@ def _generate_role_research(role: BusinessRoleSchema) -> str:
 
     Generated via the configured LLM provider chain (the zero-dependency
     heuristic provider by default -- still produces a real, if simple,
-    grounded summary from the role's own extracted data). This is NOT a
-    live web search: a JD arrives at Oorigoo already ingested (e.g.
-    scraped from a job board elsewhere), and Oorigoo itself makes no
-    outbound crawling requests.
+    grounded summary from the role's own extracted data). By default this
+    makes no outbound web request at all; if the operator has configured
+    OpenRouter with an API key, it's optionally enriched with a real
+    general web search (app.services.web_search) -- gracefully skipped,
+    never a hard failure, if that isn't configured or the search fails.
     """
     prompt = (
         f"Research brief: automating the {role.role_title} role in the {role.industry} industry. "
@@ -356,7 +357,19 @@ def _generate_role_research(role: BusinessRoleSchema) -> str:
     context = "\n".join(
         role.responsibilities + [t.name for t in role.tasks] + role.kpis + role.business_rules + role.required_skills
     )
-    return llm_provider.get_provider_chain().complete(prompt, context)
+    brief = llm_provider.get_provider_chain().complete(prompt, context)
+
+    web_context = web_search.search(
+        f"Common tools, typical KPIs, and current best practices for a {role.role_title} role "
+        f"in the {role.industry} industry"
+    )
+    if web_context:
+        brief += (
+            "\n\n---\nWeb search context (general web search via OpenRouter, not a targeted-source "
+            f"lookup):\n{web_context}"
+        )
+
+    return brief
 
 
 def generate_workforce(

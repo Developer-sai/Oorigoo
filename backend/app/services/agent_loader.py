@@ -33,12 +33,25 @@ name/goal/rationale/trigger tables for any archetype whose agent.py is
 missing or fails to load/run -- this module only ever *adds* the
 per-folder source of truth when it's actually present and working; its
 absence is never a startup failure.
+
+── Real ReAct execution (agents/<name>/base_agent.py) ──────────────────────
+Separately, each archetype's `agents/<name>/base_agent.py` exports a real,
+executable ReAct agent (app.services.react_core.BaseReActAgent subclass)
+via `build(agent_id, agent_name, **kwargs) -> BaseReActAgent`.
+`get_react_agent_module()`/`build_react_agent()` below load and construct
+it the same dynamic-import, cache-then-fall-back way `get_module()`/
+`build_agent()` do for `agent.py` -- app.services.workflow_engine uses
+`build_react_agent()` for live execution, falling back to a single direct
+LLM call (its pre-ReAct behavior) if a base_agent.py is missing or broken,
+so a broken/absent file degrades a run's quality, never crashes it.
+─────────────────────────────────────────────────────────────────────────────
 """
 from __future__ import annotations
 
 import importlib.util
 import logging
 from types import ModuleType
+from typing import Any
 
 from app.core import config
 from app.core.schemas import AgentArchetype, AgentDefinition, BusinessRoleSchema
@@ -123,6 +136,63 @@ def build_agent(
 
 
 def clear_cache() -> None:
-    """Test/dev helper -- forces the next get_module() call to re-read
-    from disk instead of returning a cached module."""
+    """Test/dev helper -- forces the next get_module()/get_react_agent_module()
+    call to re-read from disk instead of returning a cached module."""
     _module_cache.clear()
+    _react_agent_module_cache.clear()
+
+
+# ---------------------------------------------------------------------------
+# Real ReAct agents (agents/<name>/base_agent.py) -- see module docstring.
+# ---------------------------------------------------------------------------
+
+_react_agent_module_cache: dict[AgentArchetype, ModuleType | None] = {}
+
+
+def _load_react_agent_module(archetype: AgentArchetype, agents_dir=None) -> ModuleType | None:
+    directory = agents_dir if agents_dir is not None else config.AGENTS_DIR
+    if directory is None:
+        return None
+
+    dir_name = _ARCHETYPE_DIRS.get(archetype)
+    if dir_name is None:
+        return None
+
+    base_agent_py = directory / dir_name / "base_agent.py"
+    if not base_agent_py.is_file():
+        return None
+
+    try:
+        spec = importlib.util.spec_from_file_location(f"oorigoo_agents.{dir_name}.base_agent", base_agent_py)
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except Exception:  # noqa: BLE001 - a broken base_agent.py must never break a live run
+        logger.warning("failed to load agents/%s/base_agent.py -- falling back to a direct LLM call", dir_name, exc_info=True)
+        return None
+
+
+def get_react_agent_module(archetype: AgentArchetype, agents_dir=None, use_cache: bool = True) -> ModuleType | None:
+    if use_cache and archetype in _react_agent_module_cache:
+        return _react_agent_module_cache[archetype]
+    module = _load_react_agent_module(archetype, agents_dir)
+    if use_cache:
+        _react_agent_module_cache[archetype] = module
+    return module
+
+
+def build_react_agent(archetype: AgentArchetype, agent_id: str, agent_name: str, **kwargs: Any):
+    """Returns this archetype's real, executable ReAct agent (see
+    react_core.BaseReActAgent), or None if no base_agent.py is loaded / it
+    raised -- callers fall back to a plain direct LLM call in that case."""
+    module = get_react_agent_module(archetype)
+    if module is None or not hasattr(module, "build"):
+        return None
+    try:
+        return module.build(agent_id, agent_name, **kwargs)
+    except Exception:  # noqa: BLE001 - same resilience contract as build_agent
+        logger.warning("agents/%s/base_agent.py's build() raised -- falling back to a direct LLM call",
+                        _ARCHETYPE_DIRS.get(archetype), exc_info=True)
+        return None

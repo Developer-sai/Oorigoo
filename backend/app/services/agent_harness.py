@@ -18,13 +18,17 @@ from app.core.schemas import AgentArchetype
 # listed gets no tools -- a harness is a default-deny boundary, not a
 # default-allow one with exceptions carved out.
 _ARCHETYPE_TOOLS: dict[AgentArchetype, list[str]] = {
-    AgentArchetype.RESEARCH: ["search_memory"],
+    # web_search is real but not free -- see app.services.web_search --
+    # granted only to the two archetypes whose job is plausibly served by
+    # current, real-world context. It's a no-op tool call (a clear error,
+    # not a crash) for any run where the operator hasn't configured it.
+    AgentArchetype.RESEARCH: ["search_memory", "web_search"],
     AgentArchetype.ANALYST: ["search_memory", "lookup_kpi"],
     AgentArchetype.QUALITY: ["search_memory"],
     AgentArchetype.COMPLIANCE: ["search_memory", "impact_analysis"],
     AgentArchetype.ROOT_CAUSE: ["search_memory", "impact_analysis"],
     AgentArchetype.SECURITY: ["search_memory", "impact_analysis"],
-    AgentArchetype.SPECIALIST: ["search_memory"],
+    AgentArchetype.SPECIALIST: ["search_memory", "web_search"],
     AgentArchetype.OPERATIONS: ["search_memory"],
     AgentArchetype.REPORTING: ["search_memory"],
     AgentArchetype.DOCUMENTATION: ["search_memory"],

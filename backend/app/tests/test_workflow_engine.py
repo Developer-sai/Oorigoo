@@ -1,13 +1,21 @@
 import pytest
 
 from app.core.schemas import GovernanceDecision
-from app.scenarios.quality_analyst import DEMO_DOCUMENT, DEMO_FILENAME
 from app.services import bi_engine, governance, workflow_engine, workforce_generator
+
+_JD = (
+    "# Quality Analyst - Insurance Claims Operations\n"
+    "## Responsibilities\n"
+    "- Collect and triage customer complaint data across claims and policy servicing\n"
+    "- Investigate root causes behind repeated policyholder complaints\n"
+    "## Business Rules\n"
+    "- All regulatory submissions must be reviewed by a compliance-trained analyst\n"
+)
 
 
 @pytest.mark.asyncio
 async def test_full_workflow_lifecycle_approve():
-    role = bi_engine.analyze_document(DEMO_FILENAME, DEMO_DOCUMENT)
+    role = bi_engine.analyze_document("quality_analyst.md", _JD)
     team = workforce_generator.generate_workforce(role)
     workforce_generator.approve_architecture(team.id, "test")
 

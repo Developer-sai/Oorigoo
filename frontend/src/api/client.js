@@ -100,7 +100,6 @@ export const api = {
     files.forEach((file) => form.append("files", file));
     return request("/documents/upload-many", { method: "POST", body: form });
   },
-  loadDemoDocument: () => request("/documents/demo", { method: "POST" }),
   parseJDText: (text, filename) =>
     request("/documents/parse-text", { method: "POST", body: JSON.stringify({ text, filename: filename || "pasted-text.md" }) }),
 

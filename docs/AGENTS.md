@@ -1,28 +1,38 @@
 # `agents/` -- Oorigoo's Built-in Agent Skills
 
 This directory holds one folder per Oorigoo agent archetype, each
-containing **two** files:
+containing **six** files:
 
 - `SKILL.md` -- written to the open [agentskills.io](https://agentskills.io)
   specification (frontmatter + progressive-disclosure body).
-- `agent.py` -- the archetype's actual construction logic: the code that
-  builds an `AgentDefinition` (name, goal, instructions, rationale) for a
-  given role, plus its `TRIGGERS` keyword list used during workforce
-  generation.
+- `agent.py` -- roster-composition logic: the code that builds an
+  `AgentDefinition` (name, goal, instructions, rationale) for a given
+  role, plus its `TRIGGERS` keyword list used during workforce
+  generation. Used when *proposing* a workforce, before anything runs.
+- `config.py` -- this archetype's `ReActConfig` (real tool list, max
+  iterations) for its *execution* agent below.
+- `state.py` -- re-exports the shared ReAct state/result shape from
+  `app.services.react_core`; the place to add archetype-specific state if
+  a future archetype ever needs it.
+- `base_agent.py` -- the archetype's real, executable ReAct agent: a
+  thin subclass of `app.services.react_core.BaseReActAgent`. Used when a
+  workforce actually *runs*.
+- `run.py` -- a standalone CLI to run this one archetype's agent against
+  a goal/context in isolation, independent of a full Oorigoo workflow.
 
 ```
 agents/
-├── specialist/{SKILL.md, agent.py}
-├── analyst/{SKILL.md, agent.py}
-├── research/{SKILL.md, agent.py}
-├── quality/{SKILL.md, agent.py}
-├── operations/{SKILL.md, agent.py}
-├── compliance/{SKILL.md, agent.py}
-├── reporting/{SKILL.md, agent.py}
-├── root-cause/{SKILL.md, agent.py}
-├── documentation/{SKILL.md, agent.py}
-├── security/{SKILL.md, agent.py}
-└── human-review/{SKILL.md, agent.py}
+├── specialist/{SKILL.md, agent.py, config.py, state.py, base_agent.py, run.py}
+├── analyst/{...}
+├── research/{...}
+├── quality/{...}
+├── operations/{...}
+├── compliance/{...}
+├── reporting/{...}
+├── root-cause/{...}
+├── documentation/{...}
+├── security/{...}
+└── human-review/{...}
 ```
 
 ## Why this exists
@@ -79,6 +89,36 @@ silently to the original behavior instead of breaking the product. See
 (caching, missing files, broken files, missing `build`, exceptions inside
 `build`).
 
+## Real ReAct execution (`base_agent.py`)
+
+Every archetype's `base_agent.py` runs a genuine Thought -> Action ->
+Observation loop (`app.services.react_core.BaseReActAgent`) during a
+live workflow run -- the model can choose to call a real, permission-
+gated tool (`app.services.agent_tools`) and react to what it gets back,
+not just receive pre-fetched context before one single-shot call. The
+loop itself has exactly one implementation, shared by every archetype;
+each `base_agent.py` is a thin subclass identifying itself and, only
+where a tool's real parameters differ from the shared default mapping
+(e.g. Analyst's `lookup_kpi`, which needs this role's actual KPI list),
+overriding `build_tool_args()`.
+
+`human-review/base_agent.py` is the one exception: its real job is to
+present whatever the previous agent produced for a human to
+approve/modify/reject, unchanged -- no reasoning, no tool calls, no
+model call at all. It overrides `run()` entirely rather than pretending
+to loop through steps it doesn't take.
+
+`app.services.workflow_engine` uses `agent_loader.build_react_agent()`
+to load and run these during a live workflow, falling back to a single
+direct LLM call (pre-ReAct behavior) if a `base_agent.py` is missing or
+broken -- same resilience contract as `agent.py`'s fallback below. Run
+any archetype standalone via its `run.py`:
+
+```bash
+cd agents/analyst
+python run.py "Analyze this quarter's win rate trend" "Win rate dropped from 42% to 35%."
+```
+
 ## How `SKILL.md` loads
 
 At backend startup, `app.services.skill_engine.load_builtin_skills()`
@@ -105,13 +145,17 @@ loaded into an agent's prompt only once its task actually matches.
 
 ## Editing an agent
 
-To change what an agent *does* when built (name, goal, instructions,
-rationale, trigger keywords), edit `agents/<name>/agent.py` directly --
-it's plain Python, no restart-triggered reparsing involved beyond the
-normal backend restart. To change how an agent *describes itself* to
-other agentskills.io tooling (progressive-disclosure summary, licensing,
-compatibility notes), edit `agents/<name>/SKILL.md` and restart the
-backend (or wait for the next scheduled reload, if one is added later).
+To change what an agent's *proposed roster entry* looks like (name,
+goal, instructions, rationale, trigger keywords), edit
+`agents/<name>/agent.py`. To change what it *actually does when it
+runs* (which tools it may call, how many ReAct iterations it gets, how
+it maps a tool's free-text input to that tool's real parameters), edit
+`agents/<name>/config.py` and `base_agent.py`. All plain Python, no
+restart-triggered reparsing involved beyond the normal backend restart.
+To change how an agent *describes itself* to other agentskills.io
+tooling (progressive-disclosure summary, licensing, compatibility
+notes), edit `agents/<name>/SKILL.md` and restart the backend (or wait
+for the next scheduled reload, if one is added later).
 Validate a `SKILL.md` edit against the spec before committing:
 
 ```bash

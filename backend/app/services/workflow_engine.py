@@ -28,7 +28,7 @@ from app.core.schemas import (
     WorkflowRun,
     WorkforceTeam,
 )
-from app.services import agent_harness, agent_tools, cost_ledger, governance, integrations, learning, memory_store
+from app.services import agent_harness, agent_loader, agent_tools, cost_ledger, governance, integrations, learning, memory_store
 from app.services import output_verifier, permissions, skill_engine, team_budget, tracing, workforce_generator
 from app.services.content_cache import ContentAddressedCache
 from app.services.llm_provider import get_provider_chain
@@ -159,14 +159,13 @@ def _step_for(run: WorkflowRun, agent_id: str) -> StepResult:
     return next(s for s in run.steps if s.agent_id == agent_id)
 
 
-# Loop engineering: a bounded self-correction loop. An unacceptable output
-# (per app.services.output_verifier -- empty, too short, unresolved
-# placeholders, or broken code/JSON) triggers at most this many
-# re-attempts, each with an explicit note about what was wrong. Three
-# independent, explicit stop conditions -- verified output, a stuck/
-# identical retry (retrying clearly isn't helping), or the iteration cap
-# -- so this always terminates instead of an open-ended "keep trying" loop.
-_MAX_SELF_CORRECTION_ITERATIONS = 2
+# Loop engineering: each agent's real Thought->Action->Observation loop
+# (app.services.react_core.BaseReActAgent, one archetype-specific instance
+# per agents/<name>/base_agent.py) replaced the previous single-shot-per-
+# attempt "call once, verify, blindly retry the whole call" loop that used
+# to live here. Its iteration cap and stuck-loop guard now live per-
+# archetype in agents/<name>/config.py's ReActConfig, not as one constant
+# shared by every archetype regardless of what it actually does.
 
 
 def _make_node(agent: AgentDefinition, collection_name: str, run_id: str, industry: str, team_id: str):
@@ -261,45 +260,53 @@ def _make_node(agent: AgentDefinition, collection_name: str, run_id: str, indust
                     )
                     context = f"Apply lessons from past human corrections:\n{examples}\n\n{context}"
 
-                base_prompt = f"[{agent.name}] Goal: {agent.goal}\nInstructions: {agent.instructions}"
-
-                iteration = 0
-                retry_note = ""
-                previous_output: str | None = None
-                verification = None
-                while True:
-                    prompt = f"{base_prompt}\n\n{retry_note}" if retry_note else base_prompt
-                    cache_key = _response_cache.key_for(agent.archetype.value, prompt, context)
+                def _cached_complete(prompt: str, prompt_context: str) -> str:
+                    # Same content-addressed cache as before ReAct agents
+                    # existed -- keyed per call (now once per loop iteration,
+                    # not just once per step), so an identical iteration
+                    # (same archetype+prompt+context) still skips a redundant
+                    # LLM call.
+                    cache_key = _response_cache.key_for(agent.archetype.value, prompt, prompt_context)
                     cached = _response_cache.get(cache_key)
                     if cached is not None:
-                        output = cached
-                    else:
-                        output = _provider.complete(
-                            prompt, wrap_as_context(context), run_id=run_id, agent_id=agent.id, team_id=team_id,
-                        )
-                        _response_cache.put(cache_key, output)
-
-                    verification = output_verifier.verify(output, agent.archetype.value)
-                    # Stuck-loop guard: if a retry produced the exact same text as the
-                    # previous attempt, another retry won't help either -- stop now
-                    # instead of burning the remaining iteration budget pointlessly.
-                    stuck = previous_output is not None and output.strip() == previous_output.strip()
-                    if verification.is_valid or stuck or iteration >= _MAX_SELF_CORRECTION_ITERATIONS:
-                        break
-                    previous_output = output
-                    iteration += 1
-                    retry_note = (
-                        f"Your previous attempt was rejected (retry {iteration}/{_MAX_SELF_CORRECTION_ITERATIONS}): "
-                        f"{'; '.join(verification.issues) or 'output did not pass verification'}. "
-                        "Provide a corrected response covering the goal and instructions above."
+                        return cached
+                    completion = _provider.complete(
+                        prompt, wrap_as_context(prompt_context), run_id=run_id, agent_id=agent.id, team_id=team_id,
                     )
+                    _response_cache.put(cache_key, completion)
+                    return completion
+
+                # Real ReAct execution: the model can genuinely choose to
+                # call a tool and react to the observation, not just get
+                # context pre-fetched before one single-shot call. Analyst
+                # needs this role's real KPI list for its lookup_kpi tool
+                # (see agents/analyst/base_agent.py); every other archetype
+                # needs no extra construction kwargs.
+                react_kwargs = {}
+                if agent.archetype.value == "analyst":
+                    team_for_kwargs = _teams.get(run_id)
+                    if team_for_kwargs:
+                        react_kwargs["kpis"] = team_for_kwargs.source_role.kpis
+
+                react_agent = agent_loader.build_react_agent(agent.archetype, agent.id, agent.name, **react_kwargs)
+                if react_agent is not None:
+                    result = react_agent.run(agent.goal, agent.instructions, context, harness, _cached_complete)
+                    output = result.output
+                    verification = result.verification
+                else:
+                    # Fallback: agents/<name>/base_agent.py is missing or
+                    # broken (e.g. a minimal deploy that didn't copy agents/
+                    # in) -- degrade to a single direct call rather than
+                    # ever failing the run over it.
+                    output = _cached_complete(f"[{agent.name}] Goal: {agent.goal}\nInstructions: {agent.instructions}", context)
+                    verification = output_verifier.verify(output, agent.archetype.value)
 
                 if verification is not None:
-                    # Record only the loop's *final* outcome (not every
-                    # intermediate retry attempt) -- this is what makes
+                    # Record only the final outcome of this step (not every
+                    # intermediate ReAct iteration) -- this is what makes
                     # "verification pass rate" (app.services.metrics) a
                     # meaningful per-step figure rather than double-counting
-                    # retries.
+                    # iterations.
                     output_verifier.record(verification)
 
                 output = harness.clamp_output(output)

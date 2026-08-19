@@ -8,7 +8,6 @@ from pydantic import BaseModel
 from app.core import config
 from app.core.auth import get_current_user
 from app.core.schemas import BusinessRoleSchema
-from app.scenarios.quality_analyst import DEMO_DOCUMENT, DEMO_FILENAME
 from app.services import bi_engine
 
 router = APIRouter(prefix="/api/documents", tags=["documents"], dependencies=[Depends(get_current_user)])
@@ -75,11 +74,6 @@ async def _analyze_one(file: UploadFile) -> BusinessRoleSchema:
     if not text.strip():
         raise HTTPException(status_code=422, detail=f"Could not extract any text from '{file.filename}'")
     return bi_engine.analyze_document(file.filename or "document", text)
-
-
-@router.post("/demo", response_model=BusinessRoleSchema)
-async def load_demo_document() -> BusinessRoleSchema:
-    return bi_engine.analyze_document(DEMO_FILENAME, DEMO_DOCUMENT)
 
 
 class ParseTextRequest(BaseModel):

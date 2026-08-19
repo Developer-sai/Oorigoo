@@ -66,11 +66,11 @@ chat bolted onto an unrelated generation call. Entirely opt-in: omitting
 
 | Module | What it owns |
 |---|---|
-| `bi_engine.py` | Parses uploaded documents into a `BusinessRoleSchema`. AST-style section parsing, SHA-256/Merkle change detection, content-addressed version history, inverted-index clause search, PageRank clause ranking, MinHash near-duplicate dedup. |
+| `bi_engine.py` | Parses uploaded documents into a `BusinessRoleSchema`. AST-style section parsing, SHA-256/Merkle change detection, content-addressed version history, inverted-index clause search, PageRank clause ranking, MinHash near-duplicate dedup. Falls back to sentence/clause-level classification for free-form prompts with no markdown structure at all, so a pasted conversational description (not just a structured JD) still extracts real responsibilities/KPIs/rules. |
 | `workforce_generator.py` | Turns a role into an `AgentDefinition` pipeline. Keyword-triggered archetype selection (with optional forced include/exclude from a resolved consultation), per-agent rationale, risk-scored human-in-the-loop gating, the architecture-approval lifecycle (`PENDING_APPROVAL` -> `APPROVED`). Prefers each archetype's own `agents/<name>/agent.py` (see `agent_loader.py` / `AGENTS.md`) over its built-in dict tables, falling back gracefully if one is missing or broken. |
 | `consultation.py` | Pre-decision chat about the proposed roster/risk posture, held before a `WorkforceTeam` exists. Deterministic directive parsing + grounded free-text replies via the existing `llm_provider` chain. See "Pre-decision consultation" above. |
 | `readiness_scorer.py` | Deterministic (no LLM) 0-100 deployment-readiness score for an already-generated `WorkforceTeam` across four pillars (Role Fit, Security, Operational, Economics), computed from the team's own fields -- reproducible, not a model's self-assessment. |
-| `workflow_engine.py` | The LangGraph execution engine: builds/compiles the `StateGraph` per run, bounded self-correction retries, knapsack-budgeted context assembly, skill activation, and every guardrail (architecture approval, team budget, output verification) checked per step. |
+| `workflow_engine.py` | The LangGraph execution engine: builds/compiles the `StateGraph` per run, knapsack-budgeted context assembly, skill activation, every guardrail (architecture approval, team budget, output verification) checked per step -- and, per agent, a real ReAct loop (`react_core.py` + `agents/<name>/base_agent.py`) rather than a single-shot LLM call. |
 | `state_graph_engine.py` | Models each agent's real internal execution lifecycle (the same control flow `workflow_engine._make_node()` runs) as an inspectable 10-state node/edge graph, plus the team-level pipeline graph, a standalone-Python export, and a side-effect-free dry-run simulator. Backs the State Graph Studio UI. |
 | `governance.py` | The human approval queue and its audit trail: hash-chained (tamper-evident) log, Bloom-filter existence checks, interval-tree "what was open at time T" queries, LSM-style archival, FTS5 search. |
 | `integrations.py` | Post-approval delivery (Slack/webhook/email), outbox pattern (durable intent before send) + idempotency guard against double-delivery. |
@@ -103,10 +103,12 @@ chat bolted onto an unrelated generation call. Entirely opt-in: omitting
 | Module | What it owns |
 |---|---|
 | `llm_provider.py` | Provider abstraction + `ProviderInvoker`: circuit breaker, exponential backoff with jitter, bulkhead, provider fallback chain, cost metering. |
+| `web_search.py` | Real (not simulated) general web search behind a small `WebSearchProvider` fallback-chain abstraction, same shape as `llm_provider.py`'s. One provider today (OpenRouter's `:online` web plugin); `is_available()` gates every call site so it's a no-op, never an error, unless the operator has configured `OORIGOO_LLM_PROVIDER=openrouter` with an API key. `site` is honored best-effort via the `site:<domain>` operator; a future provider with real site-restricted search can honor it exactly without any caller changing. |
 | `model_router.py` | Complexity classification -> cheap/premium model routing. |
 | `cost_ledger.py` | Token counting, per-model pricing, 0/1 knapsack context budgeting, EMA cost-trend + anomaly detection. |
 | `team_budget.py` | Hard per-team monthly spend cap, enforced inside `workflow_engine` before each step. |
-| `output_verifier.py` | Code/JSON syntax checks, unresolved-placeholder detection -- the real acceptance check behind the self-correction loop. |
+| `output_verifier.py` | Code/JSON syntax checks, unresolved-placeholder detection -- the real acceptance check run on every ReAct loop's final output. |
+| `react_core.py` | The real, shared Thought->Action->Observation loop every archetype's `agents/<name>/base_agent.py` subclasses -- one implementation, not eleven independently drifting copies. Parses a model's response into thought/action/action-input, calls real tools via `agent_tools`, guards against a stuck (identical-observation) loop, and bounds iterations per `agents/<name>/config.py`. |
 | `resilience.py` | Generic primitives (`CircuitBreaker`, `Bulkhead`, `TokenBucket`, `ReplayBuffer`, `IdempotencyCache`) used across the above. |
 | `metrics.py` | Aggregates the above into the ROI dashboard -- ROI figures are computed from real subsystem data, not tracked separately. |
 

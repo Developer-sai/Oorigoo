@@ -93,6 +93,18 @@ def _impact_analysis(label: str, kind: str = "rule", max_depth: int = 3) -> list
     return knowledge_graph.impact_analysis(knowledge_graph.node_id(kind, label), max_depth=max_depth)
 
 
+def _web_search(query: str) -> str:
+    from app.services import web_search
+
+    result = web_search.search(query)
+    if result is None:
+        raise RuntimeError(
+            "Web search is not configured (requires OORIGOO_LLM_PROVIDER=openrouter and "
+            "OPENROUTER_API_KEY) or the search itself failed"
+        )
+    return result
+
+
 def default_registry() -> ToolRegistry:
     registry = ToolRegistry()
     registry.register(Tool(
@@ -109,6 +121,12 @@ def default_registry() -> ToolRegistry:
         name="impact_analysis", description="Which org-graph nodes are affected if this rule/KPI/skill changes",
         params={"label": str, "kind": str, "max_depth": int}, required=("label",),
         handler=_impact_analysis, timeout_seconds=3.0,
+    ))
+    registry.register(Tool(
+        name="web_search",
+        description="General web search (via OpenRouter's web plugin, when configured) for current, real-world context",
+        params={"query": str}, required=("query",),
+        handler=_web_search, timeout_seconds=20.0,
     ))
     return registry
 

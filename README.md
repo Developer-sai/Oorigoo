@@ -55,7 +55,8 @@ python -m venv venv
 ./venv/Scripts/pip install -r requirements.txt   # Windows
 # source venv/bin/activate && pip install -r requirements.txt   # macOS/Linux
 
-./venv/Scripts/python -m app.seed_demo                       # one-time: seeds a demo company
+./venv/Scripts/python -m app.create_admin --org "Your Company" --email admin@yourcompany.com \
+    --password "a-real-password" --name "Your Name"    # one-time: creates your first admin account
 ./venv/Scripts/python -m uvicorn app.main:app --reload --port 8000
 ```
 
@@ -66,19 +67,14 @@ python -m venv venv
 - Manual smoke script (don't run alongside a live server — see the file's docstring):
   `./venv/Scripts/python -m app.tests.manual_e2e_check`
 
-### Demo login
+### First login
 
-`app/seed_demo.py` creates one organization ("Acme Corp"), 8 teams, ~285 synthetic
-employees (a realistic mix, ~5% marked as new hires), one manager per team, and an admin
-account. It's idempotent — running it again after an org already exists does nothing.
-
-```
-email:    admin@acmecorp.com
-password: Admin123!
-```
-
-Change this password (or create a fresh admin via `POST /api/auth/users`) before showing
-this to anyone outside your own testing.
+There's no public self-registration endpoint (a company's internal tool shouldn't let
+anyone sign themselves up), so `app/create_admin.py` is the one bootstrap path for a fresh
+install. It creates exactly the organization and admin account you tell it to — no fake
+org name, no synthetic employees or teams, no example data. Everything you see in the app
+after that is real data you enter yourself. Once logged in, create further users via
+`POST /api/auth/users`.
 
 ### Auth
 

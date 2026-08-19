@@ -40,7 +40,19 @@ def test_parse_text_endpoint_requires_auth():
 
 
 def test_full_flow_through_the_http_api(auth_headers):
-    role_resp = client.post("/api/documents/demo", headers=auth_headers)
+    role_resp = client.post(
+        "/api/documents/parse-text", headers=auth_headers,
+        json={
+            "text": (
+                "# Quality Analyst - Insurance Claims Operations\n"
+                "## Responsibilities\n"
+                "- Investigate recurring errors in claims processing\n"
+                "## Business Rules\n"
+                "- All regulatory submissions must be reviewed by a compliance-trained analyst\n"
+            ),
+            "filename": "quality_analyst.md",
+        },
+    )
     assert role_resp.status_code == 200
     role = role_resp.json()
     assert role["role_title"]
